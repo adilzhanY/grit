@@ -18,7 +18,9 @@ import "GritQuickLogic.js" as Logic
  *   while typing: saved foods to log, open list tasks (every list but Bad) to
  *     mark done, focus tasks to start as a Deep 50/10 block;
  *   during a focus session: its controls (pause, save early, cancel, take
- *     rest...) with the live timer, shown even before anything is typed.
+ *     rest...) with the live timer, shown even before anything is typed;
+ *   "wei...": a Weight row; Spotlight turns the field into a kg entry and
+ *     saves through logWeight, which also ticks the weight Must.
  * Every action confirms with a toast in the middle of the screen. Ranking and
  * session states live in GritQuickLogic.js, which is unit tested.
  */
@@ -83,6 +85,71 @@ Singleton {
             .map(t => ({ task: t, listName: t.listType === "custom" ? (lists[t.listId] ?? Translation.tr("List")) : (names[t.listType] ?? Translation.tr("Task")) }));
     }
 
+    // ---------------- Weight ----------------
+
+    // The launcher row with this id opens the kg field instead of running
+    readonly property string weightRowId: "grit-weight"
+
+    readonly property var lastWeightLog: {
+        GritStore.revision;
+        let last = null;
+        for (const l of GritStore.db.dayLogs)
+            if (l.kind === "weight" && (!last || l.loggedAt > last.loggedAt))
+                last = l;
+        return last;
+    }
+
+    function fmtKg(kg) {
+        return String(Math.round(kg * 100) / 100);
+    }
+
+    // "today 96.3 kg" or "last 96.3 kg on 07/10/2026", empty before the first log
+    function lastWeightText() {
+        const l = root.lastWeightLog;
+        if (!l)
+            return "";
+        return l.date === GritStore.today
+            ? Translation.tr("today %1 kg").arg(root.fmtKg(l.weightKg ?? 0))
+            : Translation.tr("last %1 kg on %2").arg(root.fmtKg(l.weightKg ?? 0)).arg(Core.fmtDay(l.date));
+    }
+
+    function parseWeight(text) {
+        return Logic.parseWeight(text);
+    }
+
+    // The one row shown while the kg field is open. failed: Enter was pressed
+    // on text that is not a weight.
+    function weightEntryRow(text, failed) {
+        const kg = Logic.parseWeight(text);
+        const last = root.lastWeightText();
+        return resultComp.createObject(null, {
+            name: isFinite(kg) ? Translation.tr("Log %1 kg for today").arg(root.fmtKg(kg))
+                : failed ? Translation.tr("Weight must be between %1 and %2 kg").arg(Logic.WEIGHT_MIN_KG).arg(Logic.WEIGHT_MAX_KG)
+                : Translation.tr("Type today's weight in kg"),
+            type: last ? Translation.tr("Grit · %1 · Esc goes back").arg(last) : Translation.tr("Grit · Esc goes back"),
+            iconName: "monitor_weight",
+            iconType: LauncherSearchResult.IconType.Material
+        });
+    }
+
+    function logWeight(kg) {
+        const today = GritStore.today;
+        const task = GritStore.weightMustTask(today);
+        const ticks = task !== null && !GritStore.isDoneOn(task, today);
+        const before = root.lastWeightLog?.date === today ? (root.lastWeightLog.awardedXp ?? 0) : 0;
+        const log = GritStore.addWeightLog(kg);
+        // Net XP: a second log today replaces the first one's award
+        const xp = (log?.awardedXp ?? 0) - before + (ticks ? (task.points ?? 0) : 0);
+        let message = Translation.tr("%1 kg logged").arg(root.fmtKg(kg));
+        if (ticks)
+            message += " · " + Translation.tr("%1 done").arg(task.title);
+        if (xp !== 0)
+            message += " · " + root.xpText(xp);
+        if (ticks)
+            GritSounds.play("good");
+        root.toast(message, "monitor_weight");
+    }
+
     function xpText(xp) {
         const n = Math.round(xp ?? 0);
         return n >= 0 ? `+${n} XP` : `${n} XP`;
@@ -126,7 +193,26 @@ Singleton {
         if (q.trim().length === 0)
             return out;
 
+        // "wei" or the weight Must's own title offers the kg field, and that
+        // row replaces the task's plain "mark done" row: logging ticks it
+        const weightTask = GritStore.weightMustTask(GritStore.today);
+        const offerWeight = Logic.scoreMatch(Translation.tr("Weight"), q) >= 0
+            || (weightTask !== null && Logic.scoreMatch(weightTask.title, q) >= 0);
+        if (offerWeight) {
+            const last = root.lastWeightText();
+            out.push(resultComp.createObject(null, {
+                id: root.weightRowId,
+                name: Translation.tr("Weight"),
+                type: last ? Translation.tr("Grit · log weight · %1").arg(last) : Translation.tr("Grit · log today's weight"),
+                iconName: "monitor_weight",
+                iconType: LauncherSearchResult.IconType.Material,
+                execute: () => {} // Spotlight opens the kg field for this row
+            }));
+        }
+
         for (const item of Logic.search(q, GritStore.foods, GritStore.settings.focusTasks, 6, root.openTasks())) {
+            if (offerWeight && item.type === "task" && item.task.id === weightTask?.id)
+                continue;
             // One block at a time: starting a second session is not offered
             if (item.type === "focus" && root.session)
                 continue;

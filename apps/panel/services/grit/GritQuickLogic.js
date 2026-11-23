@@ -149,3 +149,16 @@ function actionForKey(actions, letter) {
         return null;
     return (actions ?? []).find(a => a.key === letter) ?? null;
 }
+
+// Today's weight typed in the launcher: "82.4", "82,4" or "82". NaN when the
+// text is not such a number or lies outside the sane range.
+const WEIGHT_MIN_KG = 30;
+const WEIGHT_MAX_KG = 300;
+
+function parseWeight(text) {
+    const t = String(text ?? "").trim();
+    if (!/^\d{1,3}([.,]\d{0,2})?$/.test(t))
+        return NaN;
+    const kg = parseFloat(t.replace(",", "."));
+    return kg >= WEIGHT_MIN_KG && kg <= WEIGHT_MAX_KG ? kg : NaN;
+}

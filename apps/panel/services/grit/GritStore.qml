@@ -855,12 +855,31 @@ Singleton {
                     meta: `lost ${Math.round(((prev.weightKg ?? 0) - weightKg) * 10) / 10} kg`
                 });
             }
+            let log;
             if (todays) {
                 root.patchRow("dayLogs", todays.id, { weightKg: weightKg, awardedXp: wxp, loggedAt: Date.now() });
-                return root.getRow("dayLogs", todays.id);
+                log = root.getRow("dayLogs", todays.id);
+            } else {
+                log = root.addDayLog({ kind: "weight", date: date, awardedXp: wxp, weightKg: weightKg });
             }
-            return root.addDayLog({ kind: "weight", date: date, awardedXp: wxp, weightKg: weightKg });
+            // Logging weight is what the weight Must asks for. completeMust does
+            // nothing on a day already done, so a second log never pays twice.
+            const task = root.weightMustTask(date);
+            if (task)
+                root.completeMust(task, date);
+            return log;
         });
+    }
+
+    /** The Must task a weight log ticks: a repeating Must due on `date` (or
+     *  starred into My Day) whose title has the word "weight", such as
+     *  "Weight" or "Track weight". A plain "Weight" wins, then list order. */
+    function weightMustTask(date) {
+        const plain = t => t.title.trim().toLowerCase() === "weight" ? 0 : 1;
+        return root.db.tasks
+            .filter(t => t.listType === "must" && t.recurrence && !t.archived && /\bweight\b/i.test(t.title)
+                && (Core.isDueOn(t, date) || t.starredMyDay))
+            .sort((a, b) => plain(a) - plain(b) || a.order - b.order)[0] ?? null;
     }
 
     function deleteDayLog(id) {
