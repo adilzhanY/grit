@@ -5,50 +5,47 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
 
 /**
- * Grit sidebar layout: vertical nav rail on the left, then XP hero,
- * scrolling content, and a bottom action bar. The current view lives in
- * GlobalStates.gritView so it's scriptable via IPC.
+ * The Grit window: views in the glass sidebar with the level and the account
+ * under them, the view's title and tools in the toolbar, the view below. The
+ * current view lives in GlobalStates.gritView so it's scriptable via IPC.
  */
 Item {
     id: root
 
     readonly property string currentView: GlobalStates.gritView
 
-    // The window's reveal (0..1). Sections come in after the body, one by one,
-    // each sliding 36px out of the left edge and fading up, like the Wall
-    // (the shared Iris stagger).
-    property real t: 1
-    function appear(i) {
-        return Iris.appear(root.t, i);
-    }
-
     // Pin keeps the space free (Grit.qml owns the state)
     property bool pinned: false
     signal pinToggled
+    signal closeRequested
+    property var backdrop
+    property bool signedIn: GritApi.loggedIn
 
     /** The canonical rail, in the order it was written. Sorted for display below. */
     readonly property var navEntries: {
         const entries = [
-            { id: "myday", name: Translation.tr("My Day"), icon: "wb_sunny" },
-            { id: "important", name: Translation.tr("Important"), icon: "star" },
-            { id: "planned", name: Translation.tr("Planned"), icon: "event_upcoming" },
-            { id: "must", name: Translation.tr("Must"), icon: "local_fire_department" },
-            { id: "calories", name: Translation.tr("Calories"), icon: "directions_run" },
-            { id: "body", name: Translation.tr("Body"), icon: "straighten" },
-            { id: "food", name: Translation.tr("Daily Log"), icon: "restaurant" },
-            { id: "bad", name: Translation.tr("Bad"), icon: "skull" },
-            { id: "cool", name: Translation.tr("Cool"), icon: "auto_awesome" },
-            { id: "impossible", name: Translation.tr("Impossible"), icon: "landscape" },
-            { id: "focus", name: Translation.tr("Focus"), icon: "timer" },
-            { id: "activity", name: Translation.tr("Activity"), icon: "monitoring" }
+            { id: "myday", name: Translation.tr("My Day"), symbol: "sun.max.fill", tint: Mac.orange },
+            { id: "important", name: Translation.tr("Important"), symbol: "star.fill", tint: Mac.yellow },
+            { id: "planned", name: Translation.tr("Planned"), symbol: "calendar", tint: Mac.red },
+            { id: "must", name: Translation.tr("Must"), symbol: "flame.fill", tint: Mac.red },
+            { id: "calories", name: Translation.tr("Calories"), symbol: "figure.walk", tint: Mac.cyan },
+            { id: "body", name: Translation.tr("Body"), symbol: "ruler.fill", tint: Mac.teal },
+            { id: "food", name: Translation.tr("Daily Log"), symbol: "leaf.fill", tint: Mac.green },
+            { id: "bad", name: Translation.tr("Bad"), symbol: "hand.thumbsdown.fill", tint: Mac.gray },
+            { id: "cool", name: Translation.tr("Cool"), symbol: "sparkles", tint: Mac.purple },
+            { id: "impossible", name: Translation.tr("Impossible"), symbol: "crown.fill", tint: Mac.indigo },
+            { id: "focus", name: Translation.tr("Focus"), symbol: "timer", tint: Mac.blue },
+            { id: "activity", name: Translation.tr("Activity"), symbol: "waveform.path.ecg", tint: Mac.pink }
         ];
         for (const list of GritStore.customLists)
-            entries.push({ id: `list:${list.id}`, name: list.name, icon: "checklist" });
+            entries.push({ id: `list:${list.id}`, name: list.name, symbol: "list.bullet", tint: Mac.blue });
         return entries;
     }
 
@@ -211,15 +208,15 @@ Item {
         target: GritKeys
         property: "suspended"
         value: root.showAddSheet || root.showNewListDialog || root.showRenameListDialog
-            || GritConfirm.show || GritEdit.show || !GritApi.loggedIn
+            || GritConfirm.show || GritEdit.show || !root.signedIn
     }
 
     // Pinned to the bottom of the rail, just above the account row.
     readonly property var pinnedEntries: [
-        { id: "spendings", name: Translation.tr("Spendings"), icon: "payments" },
-        { id: "subscriptions", name: Translation.tr("Subscriptions"), icon: "subscriptions" },
-        { id: "shop", name: Translation.tr("Shop"), icon: "redeem" },
-        { id: "stats", name: Translation.tr("Stats"), icon: "insights" }
+        { id: "spendings", name: Translation.tr("Spendings"), symbol: "creditcard.fill", tint: Mac.green },
+        { id: "subscriptions", name: Translation.tr("Subscriptions"), symbol: "arrow.triangle.2.circlepath", tint: Mac.blue },
+        { id: "shop", name: Translation.tr("Shop"), symbol: "gift.fill", tint: Mac.pink },
+        { id: "stats", name: Translation.tr("Stats"), symbol: "chart.bar.fill", tint: Mac.orange }
     ]
 
     readonly property string viewTitle: {
@@ -234,250 +231,233 @@ Item {
     property bool showNewListDialog: false
     property bool showRenameListDialog: false
 
-    // ---------------- Login gate ----------------
+    // The vim layer's mark on a sidebar row: its letter in tab-hint mode
+    component NavRow: MacSidebarRow {
+        id: nav
+        required property var modelData
+        width: parent?.width ?? 0
+        symbol: modelData.symbol
+        tint: modelData.tint
+        label: modelData.name
+        selected: root.currentView === modelData.id
+        onClicked: GlobalStates.gritView = modelData.id
 
-    Loader {
-        anchors.fill: parent
-        active: GritApi.sessionLoaded && !GritApi.loggedIn
-        sourceComponent: LoginView {}
+        IrisKeycap {
+            readonly property string letter: root.tabHintMap[nav.modelData.id] ?? ""
+            visible: GritKeys.mode === "tabhint" && letter !== ""
+            anchors { right: parent.right; rightMargin: Mac.pt(6); verticalCenter: parent.verticalCenter }
+            variant: "on"
+            mono: true
+            text: letter
+        }
     }
 
-    // ---------------- Main layout ----------------
+    function askDeleteList() {
+        const listId = root.currentView.slice(5);
+        const listName = root.viewTitle;
+        GritConfirm.ask(
+            Translation.tr("Delete list?"),
+            Translation.tr("\"%1\" and all of its tasks will be deleted").arg(listName),
+            () => {
+                GlobalStates.gritView = "myday";
+                GritStore.deleteCustomList(listId);
+                // Otherwise the dead list's rank lingers
+                // and a later list reusing the id inherits it.
+                GritNavUsage.forget(`list:${listId}`);
+            });
+    }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.margins: UiScale.px(12)
-        spacing: UiScale.px(12)
-        visible: GritApi.loggedIn
+    Component {
+        id: sidebarPart
+        Item {
+            MacScroll {
+                id: navScroll
+                anchors { left: parent.left; right: parent.right; top: parent.top; bottom: foot.top }
+                contentHeight: navColumn.height
 
-        // ---- Left nav rail ----
-        ColumnLayout {
-            Layout.fillHeight: true
-            Layout.preferredWidth: UiScale.px(168)
-            Layout.maximumWidth: UiScale.px(168)
-            spacing: UiScale.px(2)
-            opacity: Math.min(1, root.appear(0) * 1.4)
-            transform: Translate { x: -(1 - root.appear(0)) * Iris.appearDistance }
-
-            // The brand heads the rail: the one place in the panel that is
-            // about the app rather than about a view. Left-aligned to the same
-            // edge as the nav discs below it, not centred, so the rail reads
-            // as one column.
-            GritWordmark {
-                Layout.leftMargin: UiScale.px(8)
-                Layout.topMargin: UiScale.px(6)
-                Layout.bottomMargin: UiScale.px(12)
-                size: UiScale.px(30)
-            }
-
-            StyledFlickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                contentHeight: navColumn.implicitHeight
-
-                ColumnLayout {
+                Column {
                     id: navColumn
-                    width: parent.width
-                    spacing: UiScale.px(2)
+                    x: Mac.pt(8)
+                    width: navScroll.width - 2 * x
+                    bottomPadding: Mac.pt(8)
 
                     Repeater {
                         model: root.orderedNavEntries
-                        delegate: GritNavButton {
-                            required property var modelData
-                            navId: modelData.id
-                            navName: modelData.name
-                            navIcon: modelData.icon
-                            currentView: root.currentView
-                            hintLetter: root.tabHintMap[modelData.id] ?? ""
-                            hintActive: GritKeys.mode === "tabhint"
-                            onActivated: id => GlobalStates.gritView = id
-                        }
+                        delegate: NavRow {}
                     }
-
-                    GritNavButton {
-                        navId: "__newlist"
-                        navName: Translation.tr("New list")
-                        navIcon: "add"
-                        onActivated: root.showNewListDialog = true
+                    MacSidebarRow {
+                        width: parent.width
+                        symbol: "plus"
+                        tint: Mac.label2
+                        label: Translation.tr("New list")
+                        onClicked: root.showNewListDialog = true
                     }
                 }
             }
 
-            Repeater {
-                model: root.pinnedEntries
-                delegate: GritNavButton {
-                    required property var modelData
-                    navId: modelData.id
-                    navName: modelData.name
-                    navIcon: modelData.icon
-                    currentView: root.currentView
-                    hintLetter: root.tabHintMap[modelData.id] ?? ""
-                    hintActive: GritKeys.mode === "tabhint"
-                    onActivated: id => GlobalStates.gritView = id
+            Column {
+                id: foot
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Mac.pt(8) }
+
+                Rectangle { width: parent.width; height: 1; color: Mac.separator }
+                Item { width: 1; height: Mac.pt(6) }
+                Repeater {
+                    model: root.pinnedEntries
+                    delegate: NavRow {}
                 }
-            }
+                Item { width: 1; height: Mac.pt(10) }
 
-            // Sync + account
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: UiScale.px(6)
-                Layout.leftMargin: UiScale.px(10)
-                spacing: UiScale.px(8)
+                // The level: number, today's XP, the way to the next one
+                Column {
+                    x: Mac.pt(8)
+                    width: parent.width - 2 * x
+                    spacing: Mac.pt(5)
 
-                MouseArea {
-                    implicitWidth: UiScale.px(8)
-                    implicitHeight: UiScale.px(8)
-                    hoverEnabled: true
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: width / 2
-                        color: GritSync.errorMessage !== "" ? GritColors.danger : GritColors.fg
-                        opacity: GritSync.syncing ? 1 : 0.45
-                        Behavior on opacity {
-                            NumberAnimation { duration: 180 }
+                    Item {
+                        width: parent.width
+                        height: levelText.implicitHeight
+                        T {
+                            id: levelText
+                            text: Translation.tr("Level %1").arg(GritStore.levelInfo.level)
+                            font.weight: Font.DemiBold
+                        }
+                        T {
+                            anchors { right: parent.right; baseline: levelText.baseline }
+                            text: `${Core.fmtXp(GritStore.xpToday)} ${Translation.tr("today")}`
+                            size: Mac.type.caption
+                            font.features: { "tnum": 1 }
+                            color: GritStore.xpToday >= 0 ? Mac.label2 : Mac.red
                         }
                     }
-                    IrisToolTip {
-                        text: GritSync.errorMessage !== "" ? GritSync.errorMessage
-                            : GritSync.syncing ? Translation.tr("Syncing…") : GritApi.userEmail
+                    MacProgress {
+                        width: parent.width
+                        value: GritStore.levelInfo.progress
+                    }
+                    T {
+                        text: `${GritStore.levelInfo.xpIntoLevel} / ${GritStore.levelInfo.xpForThisLevel} XP`
+                        size: Mac.type.caption
+                        font.features: { "tnum": 1 }
+                        color: Mac.label2
                     }
                 }
-                IrisText {
-                    Layout.fillWidth: true
-                    text: GritSync.syncing ? Translation.tr("Syncing…") : GritApi.userEmail.split("@")[0]
-                    role: "caption"
-                }
-                IrisDisc {
-                    size: UiScale.px(28)
-                    icon: "logout"
-                    clickable: true
-                    tip: Translation.tr("Sign out")
-                    onClicked: GritApi.signOut()
+                Item { width: 1; height: Mac.pt(6) }
+
+                // Sync + account
+                Item {
+                    x: Mac.pt(8)
+                    width: parent.width - x
+                    height: Mac.sidebarRow
+
+                    MouseArea {
+                        id: syncDot
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Mac.pt(8)
+                        height: width
+                        hoverEnabled: true
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: GritSync.errorMessage !== "" ? Mac.red : GritSync.syncing ? Mac.orange : Mac.green
+                        }
+                        IrisToolTip {
+                            text: GritSync.errorMessage !== "" ? GritSync.errorMessage
+                                : GritSync.syncing ? Translation.tr("Syncing…") : GritApi.userEmail
+                        }
+                    }
+                    T {
+                        anchors { left: syncDot.right; leftMargin: Mac.pt(8); right: signOut.left; verticalCenter: parent.verticalCenter }
+                        text: GritSync.syncing ? Translation.tr("Syncing…") : GritApi.userEmail.split("@")[0]
+                        size: Mac.type.caption
+                        color: Mac.label2
+                        elide: Text.ElideRight
+                    }
+                    IrisDisc {
+                        id: signOut
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        size: Mac.pt(26)
+                        tone: "ghost"
+                        icon: "logout"
+                        clickable: true
+                        tip: Translation.tr("Sign out")
+                        onClicked: GritApi.signOut()
+                    }
                 }
             }
         }
+    }
 
-        Rectangle {
-            Layout.fillHeight: true
-            implicitWidth: 1
-            color: GritColors.divider
+    Component {
+        id: toolbarPart
+        Item {
+            readonly property bool isList: root.currentView.startsWith("list:")
+            T {
+                anchors { left: parent.left; leftMargin: Mac.pt(4); right: tools.left; rightMargin: Mac.pt(8); verticalCenter: parent.verticalCenter }
+                text: root.viewTitle
+                size: Mac.type.title2
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            Row {
+                id: tools
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                spacing: Mac.pt(8)
+                MacToolGroup {
+                    visible: isList
+                    backdrop: win.contentGlass
+                    items: [{ symbol: "pencil", tip: Translation.tr("Rename list") }, { symbol: "trash", tip: Translation.tr("Delete list") }]
+                    onClicked: i => i === 0 ? root.showRenameListDialog = true : root.askDeleteList()
+                }
+                MacToolGroup {
+                    backdrop: win.contentGlass
+                    items: [{ symbol: root.pinned ? "pin.fill" : "pin", on: root.pinned,
+                        tip: root.pinned ? Translation.tr("Unpin (Ctrl+P)") : Translation.tr("Pin, keep the space free (Ctrl+P)") }]
+                    onClicked: root.pinToggled()
+                }
+            }
+        }
+    }
+
+    MacWindow {
+        id: win
+        anchors.fill: parent
+        backdrop: root.backdrop
+        active: true
+        canMinimize: false
+        canZoom: false
+        resizable: false
+        title: root.signedIn ? "" : "Grit"
+        hasSidebar: root.signedIn
+        sidebarWidth: Math.round(Mac.pt(196) / 4) * 4 - Mac.sidebarInset
+        sidebar: sidebarPart
+        toolbar: root.signedIn ? toolbarPart : null
+        onClosed: root.closeRequested()
+
+        Loader {
+            anchors.fill: parent
+            active: GritApi.sessionLoaded && !root.signedIn
+            sourceComponent: LoginView {}
         }
 
         // ---- Content column ----
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors { fill: parent; leftMargin: Mac.pt(16); rightMargin: Mac.pt(16); bottomMargin: Mac.pt(12) }
+            visible: root.signedIn
             spacing: UiScale.px(10)
 
-            // Header: the level in a white disc, the view's title, XP on the
-            // right, and the level's progress as a thin slot underneath
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: UiScale.px(2)
-                spacing: UiScale.px(10)
-                opacity: Math.min(1, root.appear(1) * 1.4)
-                transform: Translate { x: -(1 - root.appear(1)) * Iris.appearDistance }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: UiScale.px(12)
-
-                    // The level: a white disc with the number
-                    IrisDisc {
-                        size: UiScale.px(42)
-                        on: true
-                        text: `${GritStore.levelInfo.level}`
-                    }
-
-                    IrisText {
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: implicitWidth
-                        role: "heading"
-                        text: root.viewTitle
-                    }
-                    IrisDisc {
-                        visible: root.currentView.startsWith("list:")
-                        size: UiScale.px(28)
-                        icon: "edit"
-                        clickable: true
-                        tip: Translation.tr("Rename list")
-                        onClicked: root.showRenameListDialog = true
-                    }
-                    IrisDisc {
-                        visible: root.currentView.startsWith("list:")
-                        size: UiScale.px(28)
-                        icon: "delete"
-                        clickable: true
-                        tip: Translation.tr("Delete list")
-                        onClicked: {
-                            const listId = root.currentView.slice(5);
-                            const listName = root.viewTitle;
-                            GritConfirm.ask(
-                                Translation.tr("Delete list?"),
-                                Translation.tr("\"%1\" and all of its tasks will be deleted").arg(listName),
-                                () => {
-                                    GlobalStates.gritView = "myday";
-                                    GritStore.deleteCustomList(listId);
-                                    // Otherwise the dead list's rank lingers
-                                    // and a later list reusing the id inherits it.
-                                    GritNavUsage.forget(`list:${listId}`);
-                                });
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
-                    IrisDisc {
-                        size: UiScale.px(28)
-                        icon: "push_pin"
-                        on: root.pinned
-                        clickable: true
-                        tip: root.pinned ? Translation.tr("Unpin (Ctrl+P)") : Translation.tr("Pin, keep the space free (Ctrl+P)")
-                        onClicked: root.pinToggled()
-                    }
-                }
-                IrisSlot {
-                    Layout.fillWidth: true
-                    valueBarHeight: UiScale.px(6)
-                    value: GritStore.levelInfo.progress
-                }
-                // Today's XP and the level's progress, under the bar, so the
-                // title keeps the whole width above
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: -UiScale.px(4)
-                    IrisText {
-                        text: `${Core.fmtXp(GritStore.xpToday)} ${Translation.tr("today")}`
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.features: { "tnum": 1 }
-                        font.weight: Font.DemiBold
-                        color: GritStore.xpToday >= 0 ? Iris.fg : Iris.danger
-                        Behavior on color {
-                            ColorAnimation { duration: Iris.colorDuration }
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
-                    IrisText {
-                        text: `${GritStore.levelInfo.xpIntoLevel} / ${GritStore.levelInfo.xpForThisLevel}`
-                        role: "caption"
-                        font.features: { "tnum": 1 }
-                        font.weight: Font.Medium
-                    }
-                }
-            }
-
-            // View content. The wrapper carries the entrance, the loader
-            // keeps its own opacity and shift for view switches.
+            // View content: the loader fades and shifts on view switches
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                opacity: Math.min(1, root.appear(2) * 1.4)
-                transform: Translate { x: -(1 - root.appear(2)) * Iris.appearDistance }
                 Loader {
                     id: viewLoader
                     anchors.fill: parent
                     // Slides in from the right on every view change, like the
                     // right panel's lists
                     transform: Translate { id: viewShift }
+                    onLoaded: {
+                        if (item.dialogHost !== undefined)
+                            item.dialogHost = overlay;
+                    }
                     sourceComponent: {
                         if (root.currentView === "food")
                             return foodViewComponent;
@@ -554,10 +534,8 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 visible: GritKeys.active
-                opacity: Math.min(1, root.appear(3) * 1.4)
-                transform: Translate { x: -(1 - root.appear(3)) * Iris.appearDistance }
                 implicitHeight: UiScale.px(32)
-                radius: height / 2
+                radius: UiScale.px(10)
                 color: GritColors.raised
 
                 RowLayout {
@@ -608,7 +586,7 @@ Item {
                                 IrisText {
                                     text: parent.modelData.k
                                     role: "caption"
-                                    font.family: Appearance.font.family.monospace
+                                    font.family: Mac.mono
                                     font.weight: Font.Bold
                                     color: Iris.fg
                                 }
@@ -626,7 +604,7 @@ Item {
                             : GritKeys.mode === "hint" ? Translation.tr("pick a card")
                             : GritKeys.mode === "tabhint" ? Translation.tr("pick a tab") : ""
                         role: "caption"
-                        font.family: Appearance.font.family.monospace
+                        font.family: Mac.mono
                         font.weight: Font.Bold
                         color: Iris.fg
                     }
@@ -634,15 +612,6 @@ Item {
             }
 
         }
-    }
-
-    // ---------------- Transient toast (GritToast.show) ----------------
-
-    // The Iris toast: a dark raised pill rising in at the bottom. GritToast's
-    // timer takes it down, so repeated calls extend the same pill.
-    IrisToast {
-        text: GritToast.shown ? GritToast.message : ""
-        icon: GritToast.iconName
     }
 
     // Fade and slide view switches
@@ -658,335 +627,368 @@ Item {
         NumberAnimation { target: viewShift; property: "x"; to: 0; duration: 320; easing.type: Easing.OutCubic }
     }
 
-    // ---------------- Dialogs ----------------
-    // Each opens from its flag and hands the flag back when it closes. The
-    // forms are made fresh for every opening (sourceComponent).
-
     onShowAddSheetChanged: if (showAddSheet) addSheet.open()
     onShowNewListDialogChanged: if (showNewListDialog) newListDialog.open()
     onShowRenameListDialogChanged: if (showRenameListDialog) renameListDialog.open()
 
-    AddTaskSheet {
-        id: addSheet
-        currentView: root.currentView
-        onClosed: root.showAddSheet = false
+    // The panel stays at its edge
+    // library: MacWindow has no switch for its drag handler, this strip takes the press first
+    MouseArea {
+        x: win.lightsWidth + Mac.pt(8)
+        width: parent.width - x - Mac.pt(root.currentView.startsWith("list:") ? 150 : 60)
+        height: win.toolbarHeight
+        preventStealing: true
     }
 
-    IrisDialog {
-        id: newListDialog
-        backgroundWidth: UiScale.px(340)
-        onClosed: root.showNewListDialog = false
-        sourceComponent: ColumnLayout {
-            id: newListForm
-            spacing: UiScale.px(16)
+    // Sheets and the toast cover the whole window, cut to its corners
+    Item {
+        id: overlay
+        anchors.fill: parent
+        layer.enabled: children.some(c => c.visible)
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: corners; maskThresholdMin: 0.5; maskSpreadAtMin: 1 }
 
-            function confirm() {
-                if (newListNameField.text.trim().length > 0) {
-                    const list = GritStore.addCustomList(newListNameField.text);
-                    GlobalStates.gritView = `list:${list.id}`;
-                }
-                newListDialog.close();
-            }
+        // ---------------- Transient toast (GritToast.show) ----------------
 
-            IrisText {
-                role: "title"
-                text: Translation.tr("New list")
-            }
-            IrisField {
-                id: newListNameField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("List name")
-                onAccepted: newListForm.confirm()
-                Component.onCompleted: forceActiveFocus()
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: UiScale.px(8)
-                Item { Layout.fillWidth: true }
-                IrisPill {
-                    text: Translation.tr("Cancel")
-                    onClicked: newListDialog.close()
+        // The Iris toast: a dark raised pill rising in at the bottom. GritToast's
+        // timer takes it down, so repeated calls extend the same pill.
+        IrisToast {
+            text: GritToast.shown ? GritToast.message : ""
+            icon: GritToast.iconName
+        }
+
+        // ---------------- Dialogs ----------------
+        // Each opens from its flag and hands the flag back when it closes. The
+        // forms are made fresh for every opening (sourceComponent).
+
+        AddTaskSheet {
+            id: addSheet
+            currentView: root.currentView
+            onClosed: root.showAddSheet = false
+        }
+
+        IrisDialog {
+            id: newListDialog
+            backgroundWidth: UiScale.px(340)
+            onClosed: root.showNewListDialog = false
+            sourceComponent: ColumnLayout {
+                id: newListForm
+                spacing: UiScale.px(16)
+
+                function confirm() {
+                    if (newListNameField.text.trim().length > 0) {
+                        const list = GritStore.addCustomList(newListNameField.text);
+                        GlobalStates.gritView = `list:${list.id}`;
+                    }
+                    newListDialog.close();
                 }
-                IrisPill {
-                    primary: true
-                    text: Translation.tr("Create")
-                    onClicked: newListForm.confirm()
+
+                IrisText {
+                    role: "title"
+                    text: Translation.tr("New list")
+                }
+                IrisField {
+                    id: newListNameField
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("List name")
+                    onAccepted: newListForm.confirm()
+                    Component.onCompleted: forceActiveFocus()
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: UiScale.px(8)
+                    Item { Layout.fillWidth: true }
+                    IrisPill {
+                        text: Translation.tr("Cancel")
+                        onClicked: newListDialog.close()
+                    }
+                    IrisPill {
+                        primary: true
+                        text: Translation.tr("Create")
+                        onClicked: newListForm.confirm()
+                    }
                 }
             }
         }
-    }
 
-    IrisDialog {
-        id: renameListDialog
-        backgroundWidth: UiScale.px(340)
-        onClosed: root.showRenameListDialog = false
-        sourceComponent: ColumnLayout {
-            id: renameListForm
-            spacing: UiScale.px(16)
+        IrisDialog {
+            id: renameListDialog
+            backgroundWidth: UiScale.px(340)
+            onClosed: root.showRenameListDialog = false
+            sourceComponent: ColumnLayout {
+                id: renameListForm
+                spacing: UiScale.px(16)
 
-            function confirm() {
-                if (root.currentView.startsWith("list:"))
-                    GritStore.renameCustomList(root.currentView.slice(5), renameListNameField.text);
-                renameListDialog.close();
-            }
-
-            IrisText {
-                role: "title"
-                text: Translation.tr("Rename list")
-            }
-            IrisField {
-                id: renameListNameField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("List name")
-                text: root.viewTitle
-                onAccepted: renameListForm.confirm()
-                Component.onCompleted: {
-                    forceActiveFocus();
-                    selectAll();
+                function confirm() {
+                    if (root.currentView.startsWith("list:"))
+                        GritStore.renameCustomList(root.currentView.slice(5), renameListNameField.text);
+                    renameListDialog.close();
                 }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: UiScale.px(8)
-                Item { Layout.fillWidth: true }
-                IrisPill {
-                    text: Translation.tr("Cancel")
-                    onClicked: renameListDialog.close()
+
+                IrisText {
+                    role: "title"
+                    text: Translation.tr("Rename list")
                 }
-                IrisPill {
-                    primary: true
-                    text: Translation.tr("Rename")
-                    onClicked: renameListForm.confirm()
+                IrisField {
+                    id: renameListNameField
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("List name")
+                    text: root.viewTitle
+                    onAccepted: renameListForm.confirm()
+                    Component.onCompleted: {
+                        forceActiveFocus();
+                        selectAll();
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: UiScale.px(8)
+                    Item { Layout.fillWidth: true }
+                    IrisPill {
+                        text: Translation.tr("Cancel")
+                        onClicked: renameListDialog.close()
+                    }
+                    IrisPill {
+                        primary: true
+                        text: Translation.tr("Rename")
+                        onClicked: renameListForm.confirm()
+                    }
                 }
             }
         }
-    }
 
-    // Shared edit-task dialog (GritEdit.open)
-    Connections {
-        target: GritEdit
-        function onShowChanged() {
-            if (GritEdit.show)
-                editDialog.open();
+        // Shared edit-task dialog (GritEdit.open)
+        Connections {
+            target: GritEdit
+            function onShowChanged() {
+                if (GritEdit.show)
+                    editDialog.open();
+            }
         }
-    }
 
-    IrisDialog {
-        id: editDialog
+        IrisDialog {
+            id: editDialog
 
-        readonly property bool isBad: GritEdit.task?.listType === "bad"
-        readonly property bool isSub: !!GritEdit.subtask
-        // Same rule as the add sheet: one-off lists have nothing to repeat
-        readonly property bool showRepeat: !editDialog.isSub && !editDialog.isBad
-            && GritEdit.task?.listType !== "cool" && GritEdit.task?.listType !== "impossible"
+            readonly property bool isBad: GritEdit.task?.listType === "bad"
+            readonly property bool isSub: !!GritEdit.subtask
+            // Same rule as the add sheet: one-off lists have nothing to repeat
+            readonly property bool showRepeat: !editDialog.isSub && !editDialog.isBad
+                && GritEdit.task?.listType !== "cool" && GritEdit.task?.listType !== "impossible"
 
-        backgroundWidth: editDialog.showRepeat ? UiScale.px(410) : UiScale.px(360)
-        onClosed: GritEdit.close()
-        sourceComponent: ColumnLayout {
-            id: editForm
-            spacing: UiScale.px(16)
+            backgroundWidth: editDialog.showRepeat ? UiScale.px(410) : UiScale.px(360)
+            onClosed: GritEdit.close()
+            sourceComponent: ColumnLayout {
+                id: editForm
+                spacing: UiScale.px(16)
 
-            function save() {
-                const task = GritEdit.task;
-                if (!task)
-                    return editDialog.close();
-                const name = editNameField.text.trim();
-                if (editDialog.isSub) {
+                function save() {
+                    const task = GritEdit.task;
+                    if (!task)
+                        return editDialog.close();
+                    const name = editNameField.text.trim();
+                    if (editDialog.isSub) {
+                        const patch = {};
+                        if (name.length > 0)
+                            patch.title = name;
+                        const raw = editXpField.text.trim();
+                        if (raw.length === 0) {
+                            patch.xp = null;
+                        } else {
+                            const v = parseInt(raw);
+                            if (!isNaN(v) && v >= 0)
+                                patch.xp = v;
+                        }
+                        GritStore.editSubtask(task, GritEdit.subtask.id, patch);
+                        editDialog.close();
+                        return;
+                    }
                     const patch = {};
                     if (name.length > 0)
                         patch.title = name;
-                    const raw = editXpField.text.trim();
-                    if (raw.length === 0) {
-                        patch.xp = null;
-                    } else {
-                        const v = parseInt(raw);
-                        if (!isNaN(v) && v >= 0)
-                            patch.xp = v;
+                    const value = parseInt(editXpField.text);
+                    if (!isNaN(value) && value >= 0) {
+                        if (editDialog.isBad)
+                            patch.slipPenalty = value;
+                        else
+                            patch.points = value;
                     }
-                    GritStore.editSubtask(task, GritEdit.subtask.id, patch);
+                    if (editDialog.showRepeat) {
+                        // undefined is how patchRow drops a key, which is exactly
+                        // what "Never" means for a task that used to repeat
+                        patch.recurrence = editRepeat.buildRecurrence();
+                    }
+                    GritStore.updateTask(task.id, patch);
                     editDialog.close();
-                    return;
                 }
-                const patch = {};
-                if (name.length > 0)
-                    patch.title = name;
-                const value = parseInt(editXpField.text);
-                if (!isNaN(value) && value >= 0) {
-                    if (editDialog.isBad)
-                        patch.slipPenalty = value;
-                    else
-                        patch.points = value;
-                }
-                if (editDialog.showRepeat) {
-                    // undefined is how patchRow drops a key, which is exactly
-                    // what "Never" means for a task that used to repeat
-                    patch.recurrence = editRepeat.buildRecurrence();
-                }
-                GritStore.updateTask(task.id, patch);
-                editDialog.close();
-            }
 
-            IrisText {
-                role: "title"
-                text: editDialog.isSub ? Translation.tr("Edit step") : Translation.tr("Edit task")
-            }
-            IrisField {
-                id: editNameField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Name")
-                text: (editDialog.isSub ? GritEdit.subtask?.title : GritEdit.task?.title) ?? ""
-                Component.onCompleted: forceActiveFocus()
-                onAccepted: editForm.save()
-            }
-            // The field comes filled in, so its name sits above it
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: UiScale.px(4)
                 IrisText {
-                    Layout.leftMargin: UiScale.px(6)
-                    role: "caption"
-                    text: editXpField.placeholderText
+                    role: "title"
+                    text: editDialog.isSub ? Translation.tr("Edit step") : Translation.tr("Edit task")
                 }
                 IrisField {
-                    id: editXpField
-                    Layout.preferredWidth: UiScale.px(180)
-                    placeholderText: editDialog.isSub ? Translation.tr("XP (empty = auto)")
-                        : editDialog.isBad ? Translation.tr("Slip penalty") : Translation.tr("XP reward")
-                    text: editDialog.isSub
-                        ? (GritEdit.subtask?.xp != null ? `${GritEdit.subtask.xp}` : "")
-                        : `${(editDialog.isBad ? GritEdit.task?.slipPenalty : GritEdit.task?.points) ?? 0}`
-                    validator: IntValidator { bottom: 0; top: 100000 }
+                    id: editNameField
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("Name")
+                    text: (editDialog.isSub ? GritEdit.subtask?.title : GritEdit.task?.title) ?? ""
+                    Component.onCompleted: forceActiveFocus()
                     onAccepted: editForm.save()
                 }
-            }
-            GritRecurrenceEditor {
-                id: editRepeat
-                Layout.fillWidth: true
-                visible: editDialog.showRepeat
-                allowNone: GritEdit.task?.listType !== "must"
-                Component.onCompleted: loadFrom(GritEdit.task)
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: UiScale.px(8)
-                Item { Layout.fillWidth: true }
-                IrisPill {
-                    text: Translation.tr("Cancel")
-                    onClicked: editDialog.close()
-                }
-                IrisPill {
-                    primary: true
-                    text: Translation.tr("Save")
-                    onClicked: editForm.save()
-                }
-            }
-        }
-    }
-
-    // Shared confirmation sheet (GritConfirm.ask): red for destructive
-    // actions, white for purchases
-    Connections {
-        target: GritConfirm
-        function onShowChanged() {
-            if (GritConfirm.show)
-                confirmSheet.open();
-        }
-    }
-
-    IrisConfirmSheet {
-        id: confirmSheet
-        icon: GritConfirm.danger ? "delete" : "paid"
-        title: GritConfirm.title
-        text: GritConfirm.message
-        actionText: GritConfirm.confirmLabel.length > 0
-            ? GritConfirm.confirmLabel : Translation.tr("Delete")
-        danger: GritConfirm.danger
-        onAccepted: GritConfirm.accept()
-        onRejected: GritConfirm.dismiss()
-    }
-
-    // ---------------- Cheatsheet overlay (?) ----------------
-
-    Loader {
-        anchors.fill: parent
-        z: 60
-        active: GritKeys.cheatsheetOpen
-        sourceComponent: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.8) // over the always black panel
-
-            // Any click puts it away, same as any key
-            MouseArea {
-                anchors.fill: parent
-                onClicked: GritKeys.cheatsheetOpen = false
-            }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(parent.width - UiScale.px(48), sheetColumn.implicitWidth + UiScale.px(56))
-                implicitHeight: sheetColumn.implicitHeight + UiScale.px(48)
-                radius: UiScale.px(24)
-                color: GritColors.raised
-                border.width: 1
-                border.color: GritColors.divider
-
+                // The field comes filled in, so its name sits above it
                 ColumnLayout {
-                    id: sheetColumn
-                    anchors.centerIn: parent
-                    spacing: UiScale.px(14)
-
+                    Layout.fillWidth: true
+                    spacing: UiScale.px(4)
                     IrisText {
-                        Layout.alignment: Qt.AlignHCenter
-                        role: "title"
-                        text: Translation.tr("Keyboard")
+                        Layout.leftMargin: UiScale.px(6)
+                        role: "caption"
+                        text: editXpField.placeholderText
                     }
+                    IrisField {
+                        id: editXpField
+                        Layout.preferredWidth: UiScale.px(180)
+                        placeholderText: editDialog.isSub ? Translation.tr("XP (empty = auto)")
+                            : editDialog.isBad ? Translation.tr("Slip penalty") : Translation.tr("XP reward")
+                        text: editDialog.isSub
+                            ? (GritEdit.subtask?.xp != null ? `${GritEdit.subtask.xp}` : "")
+                            : `${(editDialog.isBad ? GritEdit.task?.slipPenalty : GritEdit.task?.points) ?? 0}`
+                        validator: IntValidator { bottom: 0; top: 100000 }
+                        onAccepted: editForm.save()
+                    }
+                }
+                GritRecurrenceEditor {
+                    id: editRepeat
+                    Layout.fillWidth: true
+                    visible: editDialog.showRepeat
+                    allowNone: GritEdit.task?.listType !== "must"
+                    Component.onCompleted: loadFrom(GritEdit.task)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: UiScale.px(8)
+                    Item { Layout.fillWidth: true }
+                    IrisPill {
+                        text: Translation.tr("Cancel")
+                        onClicked: editDialog.close()
+                    }
+                    IrisPill {
+                        primary: true
+                        text: Translation.tr("Save")
+                        onClicked: editForm.save()
+                    }
+                }
+            }
+        }
 
-                    GridLayout {
-                        columns: 2
-                        columnSpacing: UiScale.px(28)
-                        rowSpacing: UiScale.px(8)
+        // Shared confirmation sheet (GritConfirm.ask): red for destructive
+        // actions, white for purchases
+        Connections {
+            target: GritConfirm
+            function onShowChanged() {
+                if (GritConfirm.show)
+                    confirmSheet.open();
+            }
+        }
 
-                        Repeater {
-                            model: [
-                                { k: "1..5", d: Translation.tr("Pinned tabs") },
-                                { k: "g", d: Translation.tr("Any tab, by letter") },
-                                { k: "f", d: Translation.tr("Jump to a card") },
-                                { k: "j / k", d: Translation.tr("Next / previous card") },
-                                { k: "x", d: Translation.tr("Toggle done") },
-                                { k: "e", d: Translation.tr("Edit") },
-                                { k: "w", d: Translation.tr("My Day star") },
-                                { k: "o", d: Translation.tr("Subtasks") },
-                                { k: "y", d: Translation.tr("Copy title") },
-                                { k: "dd", d: Translation.tr("Delete") },
-                                { k: "s", d: Translation.tr("Slip (Bad tab)") },
-                                { k: "a", d: Translation.tr("Add task") },
-                                { k: "Space", d: Translation.tr("Leader: t r s i m u ?") },
-                                { k: "Esc", d: Translation.tr("Back, then close") }
-                            ]
-                            delegate: RowLayout {
-                                required property var modelData
-                                spacing: UiScale.px(10)
+        IrisConfirmSheet {
+            id: confirmSheet
+            icon: GritConfirm.danger ? "delete" : "paid"
+            title: GritConfirm.title
+            text: GritConfirm.message
+            actionText: GritConfirm.confirmLabel.length > 0
+                ? GritConfirm.confirmLabel : Translation.tr("Delete")
+            danger: GritConfirm.danger
+            onAccepted: GritConfirm.accept()
+            onRejected: GritConfirm.dismiss()
+        }
 
-                                IrisKeycap {
-                                    Layout.minimumWidth: UiScale.px(34)
-                                    text: parent.modelData.k
-                                    mono: true
-                                }
-                                IrisText {
-                                    role: "label"
-                                    text: parent.modelData.d
-                                    color: Iris.fg2
+        // ---------------- Cheatsheet overlay (?) ----------------
+
+        Loader {
+            anchors.fill: parent
+            z: 60
+            active: GritKeys.cheatsheetOpen
+            sourceComponent: Rectangle {
+                color: Iris.scrim
+
+                // Any click puts it away, same as any key
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: GritKeys.cheatsheetOpen = false
+                }
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - UiScale.px(48), sheetColumn.implicitWidth + UiScale.px(56))
+                    implicitHeight: sheetColumn.implicitHeight + UiScale.px(48)
+                    radius: Mac.pt(26)
+                    color: Mac.sheet
+                    border.width: 1
+                    border.color: Iris.border
+
+                    ColumnLayout {
+                        id: sheetColumn
+                        anchors.centerIn: parent
+                        spacing: UiScale.px(14)
+
+                        IrisText {
+                            Layout.alignment: Qt.AlignHCenter
+                            role: "title"
+                            text: Translation.tr("Keyboard")
+                        }
+
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: UiScale.px(28)
+                            rowSpacing: UiScale.px(8)
+
+                            Repeater {
+                                model: [
+                                    { k: "1..5", d: Translation.tr("Pinned tabs") },
+                                    { k: "g", d: Translation.tr("Any tab, by letter") },
+                                    { k: "f", d: Translation.tr("Jump to a card") },
+                                    { k: "j / k", d: Translation.tr("Next / previous card") },
+                                    { k: "x", d: Translation.tr("Toggle done") },
+                                    { k: "e", d: Translation.tr("Edit") },
+                                    { k: "w", d: Translation.tr("My Day star") },
+                                    { k: "o", d: Translation.tr("Subtasks") },
+                                    { k: "y", d: Translation.tr("Copy title") },
+                                    { k: "dd", d: Translation.tr("Delete") },
+                                    { k: "s", d: Translation.tr("Slip (Bad tab)") },
+                                    { k: "a", d: Translation.tr("Add task") },
+                                    { k: "Space", d: Translation.tr("Leader: t r s i m u ?") },
+                                    { k: "Esc", d: Translation.tr("Back, then close") }
+                                ]
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    spacing: UiScale.px(10)
+
+                                    IrisKeycap {
+                                        Layout.minimumWidth: UiScale.px(34)
+                                        text: parent.modelData.k
+                                        mono: true
+                                    }
+                                    IrisText {
+                                        role: "label"
+                                        text: parent.modelData.d
+                                        color: Iris.fg2
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    IrisText {
-                        Layout.alignment: Qt.AlignHCenter
-                        role: "caption"
-                        text: Translation.tr("Card keys act on the focused card. Any key closes this.")
+                        IrisText {
+                            Layout.alignment: Qt.AlignHCenter
+                            role: "caption"
+                            text: Translation.tr("Card keys act on the focused card. Any key closes this.")
+                        }
                     }
                 }
             }
         }
+    }
+    Rectangle {
+        id: corners
+        anchors.fill: parent
+        radius: Mac.windowRadius
+        visible: false
+        layer.enabled: true
     }
 }

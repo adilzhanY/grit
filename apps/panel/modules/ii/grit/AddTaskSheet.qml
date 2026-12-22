@@ -77,7 +77,8 @@ IrisDialog {
         role: "title"
         text: Translation.tr("Add to %1").arg(root.currentView.startsWith("list:")
             ? (GritStore.customLists.find(l => `list:${l.id}` === root.currentView)?.name ?? "list")
-            : root.currentView)
+            : root.currentView === "myday" ? Translation.tr("My Day")
+            : root.currentView.charAt(0).toUpperCase() + root.currentView.slice(1))
     }
 
     IrisField {

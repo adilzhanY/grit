@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -222,10 +223,9 @@ StyledFlickable {
                             spacing: UiScale.px(8)
                             IrisText {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: Translation.tr("FASTING")
+                                text: Translation.tr("Fasting")
                                 font.pixelSize: Appearance.font.pixelSize.smallest
-                                font.letterSpacing: 1.5
-                                font.weight: Font.Bold
+                                font.weight: Font.DemiBold
                                 color: GritColors.fg3
                             }
                             IrisText {
@@ -301,7 +301,7 @@ StyledFlickable {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1 // equal columns
                     implicitHeight: cardColumn.implicitHeight + UiScale.px(24)
-                    radius: UiScale.px(18)
+                    radius: Mac.groupRadius
                     color: foodArea.pressed ? GritColors.raisedActive
                         : foodArea.containsMouse ? GritColors.raisedHover : GritColors.raised
                     scale: foodArea.pressed ? Iris.pressScalePill : 1
@@ -334,9 +334,9 @@ StyledFlickable {
                         }
                         IrisText {
                             text: `${foodCard.modelData.calories} kcal`
-                            font.pixelSize: Appearance.font.pixelSize.normal
+                            font.pixelSize: Mac.type.body
                             font.features: { "tnum": 1 }
-                            font.weight: Font.ExtraBold
+                            font.weight: Font.DemiBold
                             color: GritColors.fg
                         }
                         Row {
@@ -538,7 +538,7 @@ StyledFlickable {
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: Math.max(UiScale.px(52), logRowLayout.implicitHeight + UiScale.px(14))
-                        radius: height / 2
+                        radius: Mac.groupRadius
                         color: GritColors.raised
 
                         RowLayout {

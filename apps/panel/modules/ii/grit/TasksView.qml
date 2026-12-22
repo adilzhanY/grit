@@ -3,7 +3,6 @@ import qs.services
 import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.glass
 import qs.modules.iris
 import QtQuick
 import QtQuick.Layouts
@@ -163,88 +162,28 @@ Item {
         anchors.fill: parent
         spacing: UiScale.px(12)
 
-        // ---- Always-available composer, the Super+Enter search field's glass ----
-        GlassSurface {
+        // ---- Always-available composer ----
+        RowLayout {
             Layout.fillWidth: true
             visible: !root.isPlanned
-            implicitHeight: UiScale.px(56)
-            radius: height / 2
-            showShadow: false
-            colorTop: Qt.rgba(0.02, 0.02, 0.03, 0.90)
-            colorBottom: Qt.rgba(0.12, 0.12, 0.14, 0.58)
+            spacing: UiScale.px(8)
 
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.IBeamCursor
-                onClicked: composerField.forceActiveFocus()
-            }
-
-            MaterialSymbol {
-                id: composerPlus
-                anchors.left: parent.left
-                anchors.leftMargin: UiScale.px(20)
-                anchors.verticalCenter: parent.verticalCenter
-                text: "add"
-                iconSize: Appearance.font.pixelSize.larger
-                color: composerField.activeFocus ? Qt.rgba(1, 1, 1, 0.94) : Qt.rgba(1, 1, 1, 0.34)
-                Behavior on color {
-                    ColorAnimation { duration: 160 }
+            IrisField {
+                id: composerField
+                Layout.fillWidth: true
+                implicitHeight: UiScale.px(36)
+                icon: "add"
+                font.pixelSize: Appearance.font.pixelSize.smallie
+                placeholderText: root.viewId === "myday" ? Translation.tr("Add a task for today…")
+                    : Translation.tr("Add a task…")
+                onAccepted: {
+                    root.quickAdd(text);
+                    text = "";
                 }
             }
-
-            Item {
-                anchors.fill: parent
-                anchors.leftMargin: UiScale.px(52)
-                anchors.rightMargin: UiScale.px(60)
-                clip: true
-
-                TextInput {
-                    id: composerField
-                    font.family: Iris.fontFamily
-                    renderType: Appearance.font.renderType
-                    clip: true
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.pixelSize: Appearance.font.pixelSize.larger
-                    color: Qt.rgba(1, 1, 1, 0.94)
-                    selectionColor: Qt.rgba(1, 1, 1, 0.11)
-                    selectedTextColor: Qt.rgba(1, 1, 1, 0.94)
-                    selectByMouse: true
-                    cursorDelegate: Item {} // GlassCaret draws the caret
-                    onAccepted: {
-                        root.quickAdd(text);
-                        text = "";
-                    }
-                }
-                Text {
-                    anchors.left: composerField.left
-                    anchors.right: composerField.right
-                    anchors.verticalCenter: composerField.verticalCenter
-                    visible: composerField.text.length === 0
-                    text: root.viewId === "myday" ? Translation.tr("Add a task for today…")
-                        : Translation.tr("Add a task…")
-                    renderType: Appearance.font.renderType
-                    font: composerField.font
-                    color: Qt.rgba(1, 1, 1, 0.34)
-                    elide: Text.ElideRight
-                }
-            }
-
-            GlassCaret {
-                input: composerField
-                visible: composerField.activeFocus
-                colCaret: "#ffffff"
-                colGlow: Qt.rgba(0.86, 0.93, 1, 0.95)
-                colBloom: Qt.rgba(0.80, 0.90, 1, 0.45)
-            }
-
             // Opens the full "add a task" sheet
             IrisDisc {
-                anchors.right: parent.right
-                anchors.rightMargin: UiScale.px(12)
-                anchors.verticalCenter: parent.verticalCenter
-                size: UiScale.px(34)
+                size: UiScale.px(32)
                 icon: "tune"
                 clickable: true
                 tip: Translation.tr("More options (XP, repeat, date…)")

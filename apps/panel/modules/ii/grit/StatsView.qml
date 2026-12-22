@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -93,7 +94,7 @@ StyledFlickable {
 
     function weekdayLetter(day) {
         const p = day.split("-").map(Number);
-        return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString("en-US", { weekday: "narrow" });
+        return "SMTWTFS"[new Date(p[0], p[1] - 1, p[2]).getDay()];
     }
 
     ColumnLayout {
@@ -126,7 +127,7 @@ StyledFlickable {
 
                 Layout.fillWidth: true
                 implicitHeight: Math.max(UiScale.px(52), entryRowLayout.implicitHeight + UiScale.px(14))
-                radius: height / 2
+                radius: Mac.groupRadius
                 color: GritColors.raised
 
                 RowLayout {
@@ -169,10 +170,10 @@ StyledFlickable {
                     }
                     IrisText {
                         text: Core.fmtXp(entryRow.modelData.delta)
-                        font.pixelSize: Appearance.font.pixelSize.normal
+                        font.pixelSize: Mac.type.body
                         font.features: { "tnum": 1 }
-                        font.weight: Font.Bold
-                        color: entryRow.modelData.delta >= 0 ? GritColors.fg : GritColors.danger
+                        font.weight: Font.DemiBold
+                        color: entryRow.modelData.delta >= 0 ? Mac.green : GritColors.danger
                     }
                 }
             }
@@ -226,16 +227,19 @@ StyledFlickable {
                 delegate: IrisCard {
                     id: tile
                     required property var modelData
+                    required property int index
                     Layout.preferredWidth: 1 // equal columns
+                    // Lifetime closes the grid: no orphan tile
+                    Layout.columnSpan: tile.index === 6 ? 3 : 1
                     pad: UiScale.px(14)
                     spacing: 0
 
                     IrisText {
                         Layout.fillWidth: true
                         text: `${tile.modelData.value}`
-                        font.pixelSize: Appearance.font.pixelSize.larger
+                        font.pixelSize: Mac.type.title2
                         font.features: { "tnum": 1 }
-                        font.weight: Font.ExtraBold
+                        font.weight: Font.Bold
                         color: tile.modelData.value < 0 ? GritColors.danger : GritColors.fg
                         elide: Text.ElideRight
                     }
@@ -260,6 +264,7 @@ StyledFlickable {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                uniformCellSizes: true
                 spacing: UiScale.px(6)
 
                 Repeater {
@@ -280,7 +285,7 @@ StyledFlickable {
                             font.weight: Font.DemiBold
                             color: bar.modelData.xp < 0 ? GritColors.danger : GritColors.fg3
                         }
-                        // A well track with a rounded fill: white today, fg2 before
+                        // A well track with a rounded fill: the accent today, half of it before
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -295,7 +300,7 @@ StyledFlickable {
                                 height: root.last7Peak <= 0 ? 0
                                     : Math.max(UiScale.px(6), parent.height * Math.abs(bar.modelData.xp) / root.last7Peak)
                                 color: bar.modelData.xp < 0 ? GritColors.danger
-                                    : bar.isToday ? GritColors.fg : GritColors.fg2
+                                    : bar.isToday ? Mac.accent : Qt.alpha(Mac.accent, 0.5)
 
                                 Behavior on height {
                                     SpringAnimation { spring: 2.4; damping: 0.4; epsilon: 0.3 }

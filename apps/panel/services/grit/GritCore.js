@@ -253,16 +253,6 @@ function addDays(day, n) {
     return `${dt.getFullYear()}-${mm}-${dd}`;
 }
 
-function dayLabel(day, today) {
-    if (day === today) return "Today";
-    if (day === addDays(today, 1)) return "Tomorrow";
-    const p = day.split("-").map(Number);
-    const dt = new Date(p[0], p[1] - 1, p[2]);
-    const opts = { weekday: "short", month: "long", day: "numeric" };
-    if (String(p[0]) !== today.slice(0, 4)) opts.year = "numeric";
-    return dt.toLocaleDateString("en-US", opts);
-}
-
 function plannedDays(tasks, today, horizon) {
     if (horizon === undefined) horizon = 10;
     const out = [];
@@ -383,6 +373,16 @@ function pendingFocusRanks(hours, awardedHours) {
 }
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function dayLabel(day, today) {
+    if (day === today) return "Today";
+    if (day === addDays(today, 1)) return "Tomorrow";
+    const p = day.split("-").map(Number);
+    const dt = new Date(p[0], p[1] - 1, p[2]);
+    // Built by hand: QML's toLocaleDateString ignores the options and gives 12/24/26
+    const year = String(p[0]) !== today.slice(0, 4) ? `, ${p[0]}` : "";
+    return `${WEEKDAY_NAMES[dt.getDay()]}, ${MONTHS_SHORT[p[1] - 1]} ${p[2]}${year}`;
+}
 // Weekdays are stored as JS getDay() numbers, so Sunday is 0, but the week
 // starts on Monday everywhere it is shown. WEEK_ORDER is that display order.
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];

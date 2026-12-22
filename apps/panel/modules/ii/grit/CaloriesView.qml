@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -86,11 +87,10 @@ StyledFlickable {
                 Layout.fillWidth: true
                 spacing: UiScale.px(14)
 
-                IrisDisc {
-                    size: UiScale.px(56)
-                    icon: "local_fire_department"
-                    on: true
-                    filled: true
+                MacTile {
+                    size: UiScale.px(44)
+                    symbol: "figure.walk"
+                    hue: Mac.cyan
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -98,9 +98,10 @@ StyledFlickable {
 
                     IrisText {
                         text: `${Math.round(root.burntToday)} kcal`
-                        font.pixelSize: Appearance.font.pixelSize.hugeass
+                        font.pixelSize: Mac.type.title1
+                        font.family: Mac.display
                         font.features: { "tnum": 1 }
-                        font.weight: Font.ExtraBold
+                        font.weight: Font.Bold
                         color: GritColors.fg
                     }
                     IrisText {
@@ -169,7 +170,7 @@ StyledFlickable {
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: Math.max(UiScale.px(52), logRowLayout.implicitHeight + UiScale.px(14))
-                        radius: height / 2
+                        radius: Mac.groupRadius
                         color: GritColors.raised
 
                         RowLayout {

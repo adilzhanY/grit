@@ -5,6 +5,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions as CF
 import qs.modules.iris
+import qs.modules.mac
 import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
@@ -18,6 +19,8 @@ import "../../../services/grit/GritCore.js" as Core
  */
 Item {
     id: root
+    // GritContent sets the overlay here, so a sheet dims the whole window
+    property Item dialogHost: root
 
     property bool showCustomTimer: false
     property bool showNewTask: false
@@ -282,7 +285,7 @@ Item {
         if (min <= 0)
             return GritColors.well;
         const weight = min < 30 ? 0.22 : min < 60 ? 0.45 : min < 120 ? 0.7 : 1.0;
-        return CF.ColorUtils.mix(GritColors.fg, GritColors.raisedHover, weight);
+        return Qt.alpha(Mac.accent, weight);
     }
 
     // The heatmap fills the card as two side-by-side vertical strips:
@@ -292,7 +295,7 @@ Item {
 
     // Cell size adapts to the available width (label gutters + gaps accounted)
     readonly property real heatCell: {
-        const labelW = UiScale.px(36);
+        const labelW = UiScale.px(44);
         const avail = root.width - UiScale.px(32) - UiScale.px(14) - root.heatStripCount * labelW;
         return Math.max(UiScale.px(11), Math.min(UiScale.px(20), Math.floor(avail / (root.heatStripCount * 7)) - UiScale.px(4)));
     }
@@ -332,13 +335,13 @@ Item {
 
         // ================ Timer ================
 
-        // A white arc on a grey track, round caps; rest runs in grey
+        // An accent arc on a grey track, round caps; rest runs in green
         Item {
             id: ring
             readonly property real line: UiScale.px(10)
             readonly property real value: root.running ? Math.max(0, Math.min(1, root.phaseProgress)) : 0
             readonly property color arcColor: root.running && root.session.phase === "rest"
-                ? GritColors.fg2 : GritColors.fg
+                ? Mac.green : Mac.accent
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: UiScale.px(6)
             implicitWidth: UiScale.px(210)
@@ -429,7 +432,6 @@ Item {
                     text: Translation.tr("Deep 50/10")
                     icon: "play_arrow"
                     iconFill: true
-                    primary: true
                     onBlack: true
                     onClicked: root.start(50, 10)
                 }
@@ -437,7 +439,7 @@ Item {
                 IrisDisc {
                     icon: "add"
                     clickable: true
-                    size: UiScale.px(40)
+                    size: UiScale.px(30)
                     tip: Translation.tr("Custom timer")
                     onClicked: root.showCustomTimer = true
                 }
@@ -476,7 +478,7 @@ Item {
                 IrisDisc {
                     icon: "add"
                     clickable: true
-                    size: UiScale.px(36)
+                    size: UiScale.px(30)
                     tip: Translation.tr("New focus task")
                     onClicked: root.showNewTask = true
                 }
@@ -605,8 +607,9 @@ Item {
                     IrisText {
                         Layout.fillWidth: true
                         text: Core.focusTitle(root.totalHours)
-                        font.pixelSize: Appearance.font.pixelSize.huge
-                        font.family: Appearance.font.family.title
+                        font.pixelSize: Mac.type.title2
+                        font.family: Mac.display
+                        font.weight: Font.Bold
                         color: GritColors.fg
                         elide: Text.ElideRight
                     }
@@ -646,7 +649,7 @@ Item {
                         Layout.alignment: Qt.AlignRight
                         text: Translation.tr("Today: %1 · %2")
                             .arg(root.todayCount).arg(Core.fmtMinutes(root.todayMinutes))
-                        font.pixelSize: Appearance.font.pixelSize.normal
+                        font.pixelSize: Mac.type.body
                         font.features: { "tnum": 1 }
                         font.weight: Font.DemiBold
                         color: GritColors.fg
@@ -662,7 +665,7 @@ Item {
                                 implicitWidth: UiScale.px(10)
                                 implicitHeight: UiScale.px(10)
                                 radius: width / 2
-                                color: lit ? GritColors.fg : GritColors.raisedHover
+                                color: lit ? Mac.accent : GritColors.raisedHover
                                 scale: lit ? 1 : 0.85
                                 Behavior on color {
                                     ColorAnimation { duration: 180 }
@@ -739,6 +742,7 @@ Item {
             }
 
             RowLayout {
+                id: chartRow
                 anchors.fill: parent
                 spacing: UiScale.px(6)
 
@@ -748,7 +752,10 @@ Item {
                         id: barColumn
                         required property var modelData
                         required property int index
-                        Layout.fillWidth: true
+                        // Equal columns, whatever the label
+                        Layout.preferredWidth: (chartRow.width - chartRow.spacing * (root.chartData.length - 1)) / root.chartData.length
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Layout.preferredWidth
                         Layout.fillHeight: true
                         spacing: UiScale.px(4)
 
@@ -1008,7 +1015,7 @@ Item {
                             // Weekday header per strip
                             RowLayout {
                                 spacing: UiScale.px(4)
-                                Item { Layout.preferredWidth: UiScale.px(36) }
+                                Item { Layout.preferredWidth: UiScale.px(44) }
                                 Repeater {
                                     model: ["M", "T", "W", "T", "F", "S", "S"]
                                     delegate: IrisText {
@@ -1031,7 +1038,7 @@ Item {
                                     spacing: UiScale.px(4)
 
                                     IrisText {
-                                        Layout.preferredWidth: UiScale.px(36)
+                                        Layout.preferredWidth: UiScale.px(44)
                                         horizontalAlignment: Text.AlignRight
                                         text: root.heatRowLabels[strip.offset + weekRow.index] ?? ""
                                         font.pixelSize: Appearance.font.pixelSize.smallest
@@ -1112,9 +1119,18 @@ Item {
                     Item { Layout.fillWidth: true }
                     IrisText {
                         text: root.heatEnd === GritStore.today
-                            ? Translation.tr("today ◉") : Core.fmtDay(root.heatEnd)
+                            ? Translation.tr("today") : Core.fmtDay(root.heatEnd)
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: GritColors.fg
+                    }
+                    Rectangle {
+                        visible: root.heatEnd === GritStore.today
+                        implicitWidth: UiScale.px(12)
+                        implicitHeight: UiScale.px(12)
+                        radius: UiScale.px(4)
+                        color: "transparent"
+                        border.width: UiScale.px(2)
+                        border.color: GritColors.fg
                     }
                 }
         }
@@ -1146,7 +1162,7 @@ Item {
                     required property int index
                     Layout.fillWidth: true
                     implicitHeight: UiScale.px(52)
-                    radius: height / 2
+                    radius: Mac.groupRadius
                     color: rowHover.hovered ? GritColors.raisedHover : GritColors.raised
                     Behavior on color {
                         ColorAnimation { duration: 140 }
@@ -1249,6 +1265,7 @@ Item {
     onShowNewTaskChanged: if (showNewTask) newTaskDialog.open()
 
     IrisDialog {
+        parent: root.dialogHost
         id: customTimerDialog
         backgroundWidth: UiScale.px(320)
         onClosed: root.showCustomTimer = false
@@ -1329,6 +1346,7 @@ Item {
     }
 
     IrisDialog {
+        parent: root.dialogHost
         id: newTaskDialog
         backgroundWidth: UiScale.px(340)
         onClosed: root.showNewTask = false

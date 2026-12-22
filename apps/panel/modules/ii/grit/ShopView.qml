@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -52,11 +53,10 @@ StyledFlickable {
                 Layout.fillWidth: true
                 spacing: UiScale.px(14)
 
-                IrisDisc {
-                    size: UiScale.px(56)
-                    icon: "account_balance_wallet"
-                    on: true
-                    filled: true
+                MacTile {
+                    size: UiScale.px(44)
+                    symbol: "gift.fill"
+                    hue: Mac.pink
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -64,9 +64,10 @@ StyledFlickable {
 
                     IrisText {
                         text: Translation.tr("%1 XP").arg(Math.round(GritStore.xp))
-                        font.pixelSize: Appearance.font.pixelSize.hugeass
+                        font.pixelSize: Mac.type.title1
+                        font.family: Mac.display
                         font.features: { "tnum": 1 }
-                        font.weight: Font.ExtraBold
+                        font.weight: Font.Bold
                         color: GritColors.fg
                     }
                     IrisText {
@@ -162,7 +163,7 @@ StyledFlickable {
 
                 Layout.fillWidth: true
                 implicitHeight: Math.max(UiScale.px(60), rewardLayout.implicitHeight + UiScale.px(20))
-                radius: UiScale.px(20)
+                radius: Mac.groupRadius
                 color: GritColors.raised
 
                 RowLayout {
@@ -179,8 +180,6 @@ StyledFlickable {
                     IrisDisc {
                         size: UiScale.px(38)
                         icon: "redeem"
-                        on: rewardRow.affordable
-                        filled: rewardRow.affordable
                         tone: "card"
                     }
                     ColumnLayout {
@@ -211,7 +210,7 @@ StyledFlickable {
                         }
                     }
 
-                    // White "Buy" when affordable, else a well pill with what is missing
+                    // Accent "Buy" when affordable, else a well pill with what is missing
                     IrisPill {
                         compact: true
                         primary: rewardRow.affordable

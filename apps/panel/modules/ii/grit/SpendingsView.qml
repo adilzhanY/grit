@@ -5,6 +5,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
@@ -24,6 +25,8 @@ import "../../../services/grit/GritCore.js" as Core
  */
 Item {
     id: root
+    // GritContent sets the overlay here, so a sheet dims the whole window
+    property Item dialogHost: root
 
     readonly property var spend: GritSpend
 
@@ -408,6 +411,7 @@ Item {
                     delegate: IrisStatTile {
                         required property var modelData
                         Layout.preferredWidth: 1
+                        Layout.fillHeight: true
                         icon: modelData.icon
                         label: modelData.label
                         value: modelData.value
@@ -433,14 +437,6 @@ Item {
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-
-                    IrisText {
-                        anchors.centerIn: parent
-                        visible: root.spend.count === 0
-                        text: Translation.tr("Nothing spent in this period.")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: GritColors.fg3
-                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -585,14 +581,14 @@ Item {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: height / 2
+                            radius: Mac.pt(8)
                             color: GritColors.well
 
                             Rectangle {
                                 height: parent.height
-                                width: Math.max(parent.height, parent.width * (legendRow.modelData?.value ?? 0)
+                                width: Math.max(Mac.pt(8), parent.width * (legendRow.modelData?.value ?? 0)
                                     / Math.max(1, root.spend.byCategory[0]?.value ?? 1))
-                                radius: height / 2
+                                radius: Mac.pt(8)
                                 color: legendRow.hovered ? GritColors.raisedActive : GritColors.raisedHover
                                 Behavior on width {
                                     SpringAnimation { spring: 2.6; damping: 0.4; epsilon: 0.3 }
@@ -677,15 +673,15 @@ Item {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: height / 2
+                            radius: Mac.pt(8)
                             color: GritColors.well
 
                             // The top place gets the white disc
                             Rectangle {
                                 height: parent.height
-                                width: Math.max(parent.height, parent.width * ((placeRow.modelData?.value ?? 0)
+                                width: Math.max(Mac.pt(8), parent.width * ((placeRow.modelData?.value ?? 0)
                                     / Math.max(1, root.spend.byPlace[0]?.value ?? 1)))
-                                radius: height / 2
+                                radius: Mac.pt(8)
                                 color: placeHover.hovered ? GritColors.raisedActive : GritColors.raisedHover
                                 Behavior on width {
                                     SpringAnimation { spring: 2.6; damping: 0.4; epsilon: 0.3 }
@@ -795,7 +791,7 @@ Item {
                             readonly property var category: Core.spendCategory(entryRow.modelData.category)
                             Layout.fillWidth: true
                             implicitHeight: UiScale.px(52)
-                            radius: height / 2
+                            radius: Mac.groupRadius
                             color: entryHover.hovered ? GritColors.raisedHover : GritColors.raised
 
                             Behavior on color {
@@ -884,6 +880,7 @@ Item {
     // ---------------- Day picker for a back-dated entry ----------------
 
     IrisDatePicker {
+        parent: root.dialogHost
         id: datePicker
         selectedDay: root.entryDay
         maxDay: GritStore.today

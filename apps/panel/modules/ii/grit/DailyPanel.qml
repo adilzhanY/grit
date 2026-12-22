@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -44,11 +45,10 @@ IrisCard {
         Layout.fillWidth: true
         spacing: UiScale.px(12)
 
-        IrisDisc {
-            size: UiScale.px(52)
-            icon: GritStore.restDayUsedToday ? "hotel" : "local_fire_department"
-            on: GritStore.streak > 0
-            filled: GritStore.streak > 0
+        Sym {
+            name: GritStore.restDayUsedToday ? "bed.double.fill" : "flame.fill"
+            size: Mac.pt(34)
+            color: GritStore.restDayUsedToday ? Mac.indigo : GritStore.streak > 0 ? Mac.orange : Mac.label3
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
@@ -75,7 +75,7 @@ IrisCard {
                 role: "hint"
             }
         }
-        // Multiplier: white, since it is a reward running right now
+        // Multiplier: accent, since it is a reward running right now
         IrisChip {
             visible: root.mult.mult > 1
             on: true
@@ -113,12 +113,12 @@ IrisCard {
         }
         IrisSlot {
             Layout.fillWidth: true
-            valueBarHeight: UiScale.px(14)
+            valueBarHeight: UiScale.px(8)
             value: root.quotaFraction
         }
     }
 
-    // ---- Quests: three dark tiles, a disc that turns white when done ----
+    // ---- Quests: three tiles, a circle that turns into a green check when done ----
     RowLayout {
         Layout.fillWidth: true
         spacing: UiScale.px(8)
@@ -133,7 +133,7 @@ IrisCard {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 implicitHeight: questCol.implicitHeight + UiScale.px(24)
-                radius: UiScale.px(18)
+                radius: Mac.groupRadius
                 color: questHover.containsMouse ? GritColors.hoverRow : GritColors.well
 
                 Behavior on color {
@@ -159,12 +159,12 @@ IrisCard {
                     }
                     spacing: UiScale.px(4)
 
-                    IrisDisc {
+                    Sym {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.bottomMargin: UiScale.px(2)
-                        size: UiScale.px(30)
-                        icon: questChip.done ? "check" : "radio_button_unchecked"
-                        on: questChip.done
+                        name: questChip.done ? "checkmark.circle.fill" : "circle"
+                        size: Mac.pt(20)
+                        color: questChip.done ? Mac.green : Mac.label3
                     }
                     IrisText {
                         Layout.fillWidth: true

@@ -3,7 +3,6 @@ import qs.services
 import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
 import qs.modules.iris
 import QtQuick
 import QtQuick.Layouts
@@ -41,7 +40,7 @@ Scope {
             WlrLayershell.namespace: "quickshell:gritReader"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-            color: ColorUtils.transparentize(Iris.ink, 0.12)
+            color: Iris.scrim
 
             anchors {
                 top: true

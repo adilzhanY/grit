@@ -76,9 +76,8 @@ Rectangle {
         variant: "on"
         mono: true
         text: root.jumpLetter
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.margins: UiScale.px(14)
+        parent: doneCheck
+        anchors.centerIn: parent
     }
 
     // Keyboard commands, same code paths as the mouse handlers
@@ -325,9 +324,8 @@ Rectangle {
                 }
             }
 
-            // XP: a white chip, the reward; a dark well once it is earned
+            // XP: the reward, quiet beside the title
             IrisChip {
-                on: !root.done
                 text: `${root.task?.points ?? 0}`
             }
         }

@@ -5,6 +5,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
@@ -21,6 +22,8 @@ import "../../../services/grit/GritCore.js" as Core
  */
 Item {
     id: root
+    // GritContent sets the overlay here, so a sheet dims the whole window
+    property Item dialogHost: root
 
     readonly property var act: GritActivity
 
@@ -170,7 +173,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: height / 2
+            radius: Mac.pt(8)
             color: shareRow.hot ? GritColors.raised : GritColors.well
             Behavior on color {
                 ColorAnimation { duration: Iris.colorDuration }
@@ -178,8 +181,8 @@ Item {
 
             Rectangle {
                 height: parent.height
-                width: Math.max(height, parent.width * Math.max(0, Math.min(1, shareRow.share)))
-                radius: height / 2
+                width: Math.max(Mac.pt(8), parent.width * Math.max(0, Math.min(1, shareRow.share)))
+                radius: Mac.pt(8)
                 color: shareRow.hot ? GritColors.raisedActive : shareRow.fillColor
                 Behavior on width {
                     SpringAnimation { spring: Iris.fillSpring; damping: Iris.fillDamping; epsilon: 0.3 }
@@ -331,20 +334,23 @@ Item {
                     onClicked: root.act.anchorDay = root.today
                 }
                 Item { Layout.fillWidth: true }
-                IrisText {
-                    visible: root.act.error !== ""
-                    Layout.maximumWidth: UiScale.px(160)
-                    text: root.act.error
-                    font.pixelSize: Appearance.font.pixelSize.smallest
-                    color: GritColors.danger
-                    elide: Text.ElideRight
-                }
                 IrisDisc {
                     visible: root.act.loading
                     icon: "sync"
                     size: UiScale.px(26)
                     spinning: root.act.loading
                 }
+            }
+
+            // On its own line: beside the pager it was cut and widened the page
+            IrisText {
+                Layout.fillWidth: true
+                visible: root.act.error !== ""
+                text: root.act.error
+                font.pixelSize: Appearance.font.pixelSize.smallest
+                color: GritColors.danger
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
 
             // ================ Stat tiles ================
@@ -385,6 +391,7 @@ Item {
                         id: tile
                         required property var modelData
                         Layout.preferredWidth: 1
+                        Layout.fillHeight: true
                         pad: UiScale.px(14)
                         spacing: UiScale.px(2)
 
@@ -699,7 +706,8 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     required property int index
-                                    width: screenSplit.usable * ((modelData?.value ?? 0) / Math.max(1, root.screensTotal))
+                                    // Capped: the list can land before its total, and the spring would start from thousands of pixels
+                                    width: screenSplit.usable * Math.min(1, (modelData?.value ?? 0) / Math.max(1, root.screensTotal))
                                     height: screenSplit.height
                                     radius: height / 2
                                     color: appPie.seriesColors[index % appPie.seriesColors.length]
@@ -804,7 +812,7 @@ Item {
                             width: codeSplit.usable * (root.act.humanSeconds / Math.max(1, root.act.codingSeconds))
                             height: parent.height
                             radius: height / 2
-                            color: GritColors.fg
+                            color: Mac.blue
                             Behavior on width {
                                 SpringAnimation { spring: Iris.fillSpring; damping: Iris.fillDamping; epsilon: 0.3 }
                             }
@@ -814,7 +822,7 @@ Item {
                             width: codeSplit.usable * (root.act.aiSeconds / Math.max(1, root.act.codingSeconds))
                             height: parent.height
                             radius: height / 2
-                            color: GritColors.fg3
+                            color: Mac.purple
                             Behavior on width {
                                 SpringAnimation { spring: Iris.fillSpring; damping: Iris.fillDamping; epsilon: 0.3 }
                             }
@@ -826,11 +834,11 @@ Item {
                         spacing: UiScale.px(16)
 
                         Key {
-                            dot: GritColors.fg
+                            dot: Mac.blue
                             text: Translation.tr("You %1").arg(root.fs(root.act.humanSeconds))
                         }
                         Key {
-                            dot: GritColors.fg3
+                            dot: Mac.purple
                             text: Translation.tr("AI %1").arg(root.fs(root.act.aiSeconds))
                         }
                         Item { Layout.fillWidth: true }
@@ -932,6 +940,7 @@ Item {
     onShowDatePickerChanged: if (showDatePicker) datePicker.open()
 
     IrisDatePicker {
+        parent: root.dialogHost
         id: datePicker
         selectedDay: root.act.anchorDay
         minDay: GritActivity.dataEpoch

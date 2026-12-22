@@ -3,23 +3,20 @@ import qs
 import qs.services
 import qs.services.grit
 import qs.modules.common
-import qs.modules.common.widgets
+import qs.modules.mac
+import qs.modules.ii.dock
 import QtQuick
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import qs.modules.ii.sidebarLeft
 import "../../../services/grit/GritReadings.js" as Readings
 
 /**
- * Grit life-tracker panel, built like the left sidebar "Wall": a full-height
- * strip of bezel joined to the top, left and bottom edges, fillets into the
- * top and bottom edges, a band of wallpaper as thick as Hyprland's outer gap.
- * It grows out of the left edge and goes back in faster; Ctrl+P pins it and
- * keeps the space free. The compositor animation is off for "quickshell:grit"
- * (no_anim), the reveal is drawn here.
+ * Grit life-tracker panel: a Mac window that floats at the left edge, from
+ * under the menu bar to the bottom. It slides in from the edge and goes back
+ * faster; Ctrl+P pins it and keeps the space free. The compositor animation is
+ * off for "quickshell:grit" (no_anim), the reveal is drawn here.
  */
 Scope {
     id: root
@@ -42,10 +39,17 @@ Scope {
         root.pin = !root.pin;
     }
 
-    // One width, as on the Wall. Grit's two columns need more than its 440:
-    // 620 of content plus the padding around it
-    readonly property real pad: UiScale.px(8)
-    readonly property real panelW: UiScale.px(620) + 2 * pad
+    // A drawn window is one layer: its edges and columns must land on whole
+    // device pixels at 1.25 too, or its text turns soft. 4 is that grid
+    function snap(v) {
+        return Math.round(v / 4) * 4;
+    }
+    readonly property real gap: snap(Mac.panelGap)
+    readonly property real top: snap(Mac.menuBar) + gap
+    // Clear of the Dock, like the left sidebar
+    readonly property real left: gap + (DockMetrics.place === "left" ? snap(DockMetrics.zone) : 0)
+    readonly property real bottom: gap + (DockMetrics.place === "bottom" ? snap(DockMetrics.zone) : 0)
+    readonly property real panelW: snap(UiScale.px(640))
 
     // Where and whether to show, decided before the window exists. A fresh
     // window is made for every opening, on the monitor under the cursor.
@@ -125,7 +129,7 @@ Scope {
             }
             Timer {
                 id: unloadTimer
-                interval: 300 // just past the exit animation
+                interval: Mac.normal + 60 // just past the exit animation
                 onTriggered: gritLoader.active = false
             }
 
@@ -133,31 +137,17 @@ Scope {
                 GlobalStates.gritOpen = false;
             }
 
-            // ---------------- Geometry ----------------
-            readonly property real filletSize: Appearance.rounding.screenRounding // never scaled
-            readonly property real gap: Appearance.sizes.hyprlandGapsOut // never scaled
-            readonly property real panelW: root.panelW
-
-            // Grows out of the left edge, leaves faster with no bounce
-            property real rw: shown ? 1 : 0
-            Behavior on rw {
-                NumberAnimation {
-                    duration: panelWindow.shown ? 440 : 220
-                    easing.type: panelWindow.shown ? Easing.OutBack : Easing.InCubic
-                    easing.overshoot: 1.3
-                }
+            // The glass is a still of the screen, so nothing shows before it is
+            // taken. Pinned, the windows behind move away: the wallpaper then
+            readonly property bool ready: root.pin ? wall.ready : still.ready
+            property real reveal: shown && ready ? 1 : 0
+            Behavior on reveal {
+                NumberAnimation { duration: panelWindow.shown ? Mac.slow : Mac.glide; easing.type: panelWindow.shown ? Easing.OutCubic : Easing.InCubic }
             }
-            // The rows come in after the body, one by one, each out of the edge
-            property real contentT: shown ? 1 : 0
-            Behavior on contentT {
-                NumberAnimation { duration: panelWindow.shown ? 820 : 140; easing.type: Easing.OutCubic }
-            }
-            readonly property real bodyW: rw * panelW
 
             exclusionMode: ExclusionMode.Ignore
             exclusiveZone: 0
-            // Room for the overshoot and the fillets with their band
-            implicitWidth: Math.ceil(panelW * 1.12) + filletSize + gap
+            implicitWidth: root.left + root.panelW + Mac.pt(60) // room for the shadow
             WlrLayershell.namespace: "quickshell:grit"
             WlrLayershell.keyboardFocus: GlobalStates.gritOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
             color: "transparent"
@@ -169,7 +159,7 @@ Scope {
             }
 
             mask: Region {
-                item: bodyClip
+                item: holder
             }
 
             Connections {
@@ -179,76 +169,22 @@ Scope {
                 }
             }
 
-            // ---------------- The wallpaper band ----------------
-            // The wallpaper exactly as the Background layer draws it (the
-            // window sits at the screen origin), cut down to the grown outline
-            readonly property var wallpaperGeometry: BackgroundBridge.wallpapers[panelWindow.screen?.name ?? ""] ?? null
-            Item {
-                anchors.fill: parent
-                visible: panelWindow.bodyW > 0.5 && panelWindow.wallpaperGeometry !== null
-                Item {
-                    anchors.fill: parent
-                    Rectangle {
-                        anchors.fill: parent
-                        color: panelWindow.wallpaperGeometry?.color ?? "#000000"
-                    }
-                    Image {
-                        x: panelWindow.wallpaperGeometry?.x ?? 0
-                        y: panelWindow.wallpaperGeometry?.y ?? 0
-                        width: panelWindow.wallpaperGeometry?.width ?? parent.width
-                        height: panelWindow.wallpaperGeometry?.height ?? parent.height
-                        source: panelWindow.wallpaperGeometry?.source ?? ""
-                        sourceSize: Qt.size(width, height)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: true
-                    }
-                }
-                layer.enabled: true
-                layer.effect: OpacityMask { maskSource: bandShape }
-            }
-            // The band's outline stays visible, kept off screen by hideSource
-            Item {
-                id: bandShape
-                anchors.fill: parent
-                WallParts.WallShape {
-                    width: parent.width
-                    height: parent.height
-                    bodyW: panelWindow.bodyW
-                    fillet: panelWindow.filletSize
-                    grow: panelWindow.gap
-                    fill: "white"
-                }
-            }
-            ShaderEffectSource {
-                sourceItem: bandShape
-                hideSource: true
-                width: 0
-                height: 0
-            }
+            ScreenBackdrop { id: still; screen: panelWindow.screen }
+            WallpaperBackdrop { id: wall; screen: panelWindow.screen }
 
-            // ---------------- The wall itself ----------------
-            WallParts.WallShape {
-                width: parent.width
-                height: parent.height
-                bodyW: panelWindow.bodyW
-                fillet: panelWindow.filletSize
-                fill: GritColors.ink
-            }
-
-            // The content rides the moving edge
-            Item {
-                id: bodyClip
-                width: panelWindow.bodyW
-                height: parent.height
-                clip: true
+            Item { // never moves, so it can be the input mask
+                id: holder
+                x: root.left
+                y: root.top
+                width: root.panelW
+                height: Math.floor((parent.height - root.top - root.bottom) / 4) * 4
 
                 Item {
                     id: gritBackground
-                    x: panelWindow.bodyW - panelWindow.panelW + root.pad
-                    y: root.pad
-                    width: panelWindow.panelW - 2 * root.pad
-                    height: parent.height - 2 * root.pad
+                    width: parent.width
+                    height: parent.height
+                    x: Math.round(-(1 - panelWindow.reveal) * (width + root.left))
+                    visible: panelWindow.reveal > 0
 
                     focus: GlobalStates.gritOpen
 
@@ -273,7 +209,7 @@ Scope {
                             event.accepted = true;
                             return;
                         }
-                        // Ctrl+P pins, as on the Wall
+                        // Ctrl+P pins
                         if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
                             root.togglePin();
                             event.accepted = true;
@@ -291,9 +227,10 @@ Scope {
 
                     GritContent {
                         anchors.fill: parent
-                        t: panelWindow.contentT
+                        backdrop: root.pin ? wall : still
                         pinned: root.pin
                         onPinToggled: root.togglePin()
+                        onCloseRequested: panelWindow.hide()
                     }
                 }
             }
@@ -304,7 +241,7 @@ Scope {
     PanelWindow {
         visible: root.pin && GlobalStates.gritOpen
         screen: root.targetScreen
-        exclusiveZone: root.panelW
+        exclusiveZone: root.gap + root.panelW
         implicitWidth: 1
         color: "transparent"
         mask: Region {}

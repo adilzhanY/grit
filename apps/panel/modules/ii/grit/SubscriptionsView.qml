@@ -5,6 +5,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
@@ -23,6 +24,8 @@ import "../../../services/grit/GritCore.js" as Core
  */
 Item {
     id: root
+    // GritContent sets the overlay here, so a sheet dims the whole window
+    property Item dialogHost: root
 
     readonly property var subs: GritSubs
 
@@ -293,7 +296,7 @@ Item {
                         visible: GritFx.stale
                         text: Translation.tr("Offline: using stored exchange rates")
                         font.pixelSize: Appearance.font.pixelSize.smallest
-                        color: GritColors.danger
+                        color: GritColors.fg3
                     }
             }
 
@@ -377,9 +380,8 @@ Item {
             // ================ Add / edit form ================
 
             IrisPill {
-                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignRight
                 visible: !root.showAddForm
-                implicitHeight: UiScale.px(44)
                 primary: true
                 icon: "add"
                 text: Translation.tr("Add a subscription")
@@ -425,7 +427,7 @@ Item {
                             delegate: IrisChip {
                                 id: curChip
                                 required property var modelData
-                                implicitHeight: UiScale.px(40)
+                                implicitHeight: UiScale.px(30)
                                 implicitWidth: UiScale.px(46)
                                 clickable: true
                                 on: root.draftCurrency === curChip.modelData
@@ -434,15 +436,17 @@ Item {
                                 onClicked: root.draftCurrency = curChip.modelData
                             }
                         }
-                        IrisText {
+                    }
+                    // Its own line: five currencies fill the row above
+                    IrisText {
                             Layout.fillWidth: true
+                            visible: text !== ""
                             text: root.convertedPreview
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.features: { "tnum": 1 }
                             font.weight: Font.Bold
                             color: GritColors.fg
                             elide: Text.ElideRight
-                        }
                     }
 
                     // ---- Billing cycle ----
@@ -460,12 +464,12 @@ Item {
                         visible: root.draftCycle === "trial"
                         spacing: UiScale.px(8)
 
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
                             spacing: UiScale.px(6)
 
                             IrisText {
-                                Layout.preferredWidth: UiScale.px(72)
+                                width: UiScale.px(72)
                                 text: Translation.tr("Length")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: GritColors.fg3
@@ -486,7 +490,7 @@ Item {
                             }
                             IrisField {
                                 id: customTrialField
-                                Layout.preferredWidth: UiScale.px(92)
+                                width: UiScale.px(92)
                                 placeholderText: Translation.tr("custom")
                                 inputMethodHints: Qt.ImhDigitsOnly
                                 validator: IntValidator { bottom: 1; top: 3650 }
@@ -538,7 +542,7 @@ Item {
 
                         IrisText {
                             text: Translation.tr("Renews on the")
-                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.pixelSize: Appearance.font.pixelSize.smaller
                             color: GritColors.fg2
                         }
                         IrisField {
@@ -566,11 +570,11 @@ Item {
                         IrisText {
                             visible: root.draftCycle !== "annual"
                             text: Translation.tr("of the month")
-                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.pixelSize: Appearance.font.pixelSize.smaller
                             color: GritColors.fg2
                         }
-                        Item { Layout.fillWidth: true }
-                        // Says plainly when the money next moves, so a
+                    }
+                    // Says plainly when the money next moves, so a
                         // mistyped day is obvious before saving.
                         IrisChip {
                             readonly property string nextText: {
@@ -584,10 +588,9 @@ Item {
                                 }, today);
                                 return next ? Translation.tr("next %1").arg(Core.fmtDay(next)) : "";
                             }
-                            visible: nextText !== ""
+                            visible: nextText !== "" && root.draftCycle !== "trial" && root.draftCycle !== "weekly"
                             text: nextText
                         }
-                    }
 
                     // Month, for a yearly subscription
                     Flow {
@@ -619,7 +622,7 @@ Item {
                         IrisText {
                             Layout.rightMargin: UiScale.px(4)
                             text: Translation.tr("Renews on")
-                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.pixelSize: Appearance.font.pixelSize.smaller
                             color: GritColors.fg2
                         }
                         Repeater {
@@ -745,7 +748,7 @@ Item {
 
                     Layout.fillWidth: true
                     implicitHeight: Math.max(UiScale.px(64), cardRow.implicitHeight + UiScale.px(20))
-                    radius: UiScale.px(20)
+                    radius: Mac.groupRadius
                     color: cardHover.hovered ? GritColors.raisedHover : GritColors.raised
                     border.width: subCard.isTrial ? 1 : 0
                     border.color: Qt.alpha(GritColors.danger, 0.6)
@@ -777,13 +780,38 @@ Item {
                             Layout.fillWidth: true
                             spacing: 0
 
-                            IrisText {
+                            // The chip sits on the title line, so the two lines below keep the full width
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: subCard.modelData.name || Translation.tr("Untitled")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                font.weight: Font.DemiBold
-                                color: GritColors.fg
-                                elide: Text.ElideRight
+                                spacing: UiScale.px(8)
+
+                                IrisText {
+                                    Layout.fillWidth: true
+                                    text: subCard.modelData.name || Translation.tr("Untitled")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: GritColors.fg
+                                    elide: Text.ElideRight
+                                }
+                                // When it charges next; accent when it is three days
+                                // away or closer.
+                                IrisChip {
+                                    readonly property string dueText: {
+                                        const s = subCard.modelData;
+                                        if (subCard.nextDay === "")
+                                            return "";
+                                        // A trial that does not convert has no next
+                                        // charge, only a last day, and calling that
+                                        // "next" reads as a bill.
+                                        const expires = s.cycle === "trial"
+                                            && (!s.trialThen || s.trialThen === "none");
+                                        return (expires ? Translation.tr("ends %1") : Translation.tr("next %1"))
+                                            .arg(root.subs.untilLabel(subCard.nextDay));
+                                    }
+                                    visible: dueText !== ""
+                                    text: dueText
+                                    on: subCard.dueSoon
+                                }
                             }
                             IrisText {
                                 Layout.fillWidth: true
@@ -798,7 +826,8 @@ Item {
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.features: { "tnum": 1 }
                                 color: GritColors.fg2
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideNone
                             }
                             IrisText {
                                 Layout.fillWidth: true
@@ -807,27 +836,9 @@ Item {
                                     .arg(root.eur(root.subs.spentOn(subCard.modelData)))
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 color: GritColors.fg3
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideNone
                             }
-                        }
-                        // When it charges next; white when it is three days
-                        // away or closer.
-                        IrisChip {
-                            readonly property string dueText: {
-                                const s = subCard.modelData;
-                                if (subCard.nextDay === "")
-                                    return "";
-                                // A trial that does not convert has no next
-                                // charge, only a last day, and calling that
-                                // "next" reads as a bill.
-                                const expires = s.cycle === "trial"
-                                    && (!s.trialThen || s.trialThen === "none");
-                                return (expires ? Translation.tr("ends %1") : Translation.tr("next %1"))
-                                    .arg(root.subs.untilLabel(subCard.nextDay));
-                            }
-                            visible: dueText !== ""
-                            text: dueText
-                            on: subCard.dueSoon
                         }
                         IrisDisc {
                             size: UiScale.px(30)
@@ -945,6 +956,7 @@ Item {
                 IrisText {
                     anchors.centerIn: parent
                     visible: root.subs.chargesInRange.length === 0
+                    z: 1
                     text: Translation.tr("No charges in this period.")
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: GritColors.fg3
@@ -1095,14 +1107,14 @@ Item {
 
                             Rectangle {
                                 anchors.fill: parent
-                                radius: height / 2
+                                radius: Mac.pt(8)
                                 color: GritColors.well
 
                                 Rectangle {
                                     height: parent.height
-                                    width: Math.max(parent.height, parent.width * (legendRow.modelData?.value ?? 0)
+                                    width: Math.max(Mac.pt(8), parent.width * (legendRow.modelData?.value ?? 0)
                                         / Math.max(0.01, root.subs.byService[0]?.value ?? 1))
-                                    radius: height / 2
+                                    radius: Mac.pt(8)
                                     color: legendRow.hovered ? GritColors.raisedActive : GritColors.raisedHover
                                     Behavior on width {
                                         SpringAnimation { spring: 2.6; damping: 0.4; epsilon: 0.3 }
@@ -1180,7 +1192,7 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true
                     implicitHeight: Math.max(UiScale.px(60), histRow.implicitHeight + UiScale.px(20))
-                    radius: UiScale.px(20)
+                    radius: Mac.groupRadius
                     color: histHover.hovered ? GritColors.raisedHover : GritColors.raised
                     // Dimmed: history, not a live charge
                     opacity: histHover.hovered ? 0.9 : 0.6
@@ -1290,6 +1302,7 @@ Item {
     // ---------------- Start-date picker ----------------
 
     IrisDatePicker {
+        parent: root.dialogHost
         id: datePicker
         selectedDay: root.draftStart
         maxDay: GritStore.today

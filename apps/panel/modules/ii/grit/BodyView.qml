@@ -4,6 +4,7 @@ import qs.services.grit
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.iris
+import qs.modules.mac
 import QtQuick
 import QtQuick.Layouts
 import "../../../services/grit/GritCore.js" as Core
@@ -72,11 +73,10 @@ StyledFlickable {
                 Layout.fillWidth: true
                 spacing: UiScale.px(14)
 
-                IrisDisc {
-                    size: UiScale.px(56)
-                    icon: "straighten"
-                    on: root.dueIn <= 0
-                    filled: true
+                MacTile {
+                    size: UiScale.px(44)
+                    symbol: "ruler.fill"
+                    hue: Mac.teal
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -96,6 +96,8 @@ StyledFlickable {
                             ? Translation.tr("Read the guide, find your spots, then log all three")
                             : Translation.tr("Every %1 days, same weekday, in the morning").arg(Core.BODY_INTERVAL_DAYS)
                         role: "hint"
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
                     }
                 }
                 IrisPill {
@@ -304,7 +306,7 @@ StyledFlickable {
                 required property var modelData
                 Layout.fillWidth: true
                 implicitHeight: Math.max(UiScale.px(52), sessionLayout.implicitHeight + UiScale.px(14))
-                radius: height / 2
+                radius: Mac.groupRadius
                 color: GritColors.raised
 
                 RowLayout {
