@@ -27,15 +27,11 @@ StyledFlickable {
         onTriggered: root.fastingTick = Date.now()
     }
 
-    // A macro's Lucide icon: drumstick for protein, wheat for carbs, droplet
-    // for fat. A plain Text on purpose: MaterialSymbol only switches to the
-    // Lucide font for Material names, and these are Lucide's own ligatures.
-    component MacroIcon: Text {
-        font.family: "Lucide Shell"
-        renderType: Appearance.font.renderType
+    // A macro's icon: drumstick for protein, wheat for carbs, drop for fat
+    component MacroIcon: Sym {
         color: GritColors.fg2
     }
-    readonly property var macroIcons: ({ protein: "drumstick", carbs: "wheat", fat: "droplet" })
+    readonly property var macroIcons: ({ protein: "drumstick", carbs: "wheat", fat: "drop" })
 
     readonly property var todayFood: {
         GritStore.revision;
@@ -191,8 +187,8 @@ StyledFlickable {
                                 spacing: UiScale.px(5)
                                 MacroIcon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: macroPill.modelData[0]
-                                    font.pixelSize: Appearance.font.pixelSize.normal
+                                    name: macroPill.modelData[0]
+                                    size: Appearance.font.pixelSize.normal
                                 }
                                 IrisText {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -349,8 +345,8 @@ StyledFlickable {
                                     spacing: UiScale.px(3)
                                     MacroIcon {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: root.macroIcons[macro.modelData]
-                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        name: root.macroIcons[macro.modelData]
+                                        size: Appearance.font.pixelSize.smallest
                                         color: GritColors.fg3
                                     }
                                     IrisText {
