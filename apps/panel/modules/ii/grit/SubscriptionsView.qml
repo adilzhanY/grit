@@ -1249,14 +1249,14 @@ Item {
                                     const s = histCard.modelData;
                                     const from = Core.subStartDay(s);
                                     const to = s.cancelledOn ?? GritStore.today;
-                                    return Translation.tr("Held %1 · %2 to %3")
+                                    return Translation.tr("Held %1\n%2 to %3")
                                         .arg(Core.fmtSpan(from, to))
                                         .arg(Core.fmtDay(from))
                                         .arg(Core.fmtDay(to));
                                 }
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 color: GritColors.fg3
-                                elide: Text.ElideRight
+                                wrapMode: Text.WordWrap
                             }
                         }
                         ColumnLayout {
