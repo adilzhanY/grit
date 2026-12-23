@@ -452,7 +452,7 @@ Item {
                     z: 1
                 }
 
-                RowLayout {
+                Row {
                     id: barsRow
                     anchors.fill: parent
                     spacing: UiScale.px(root.act.timeline.length > 12 ? 2 : 6)
@@ -463,8 +463,9 @@ Item {
                             id: barColumn
                             required property var modelData
                             required property int index
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
+                            // Equal columns, whatever the label
+                            width: (barsRow.width - barsRow.spacing * (root.act.timeline.length - 1)) / root.act.timeline.length
+                            height: barsRow.height
                             spacing: UiScale.px(4)
 
                             readonly property var segments: root.barSegments(barColumn.modelData.perApp)
@@ -474,7 +475,10 @@ Item {
 
                             // Always takes its line so every track is the same height
                             IrisText {
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideNone
                                 visible: root.act.timeline.length <= 8
                                 text: barColumn.modelData.total > 0 ? root.fs(barColumn.modelData.total) : ""
                                 font.pixelSize: Appearance.font.pixelSize.smallest
@@ -534,7 +538,10 @@ Item {
                                 }
                             }
                             IrisText {
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideNone
                                 text: barColumn.modelData.tick ? barColumn.modelData.label : ""
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 color: barColumn.current || barColumn.bucketHovered ? GritColors.fg : GritColors.fg3

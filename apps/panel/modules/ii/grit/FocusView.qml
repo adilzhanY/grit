@@ -741,7 +741,7 @@ Item {
                 y: Math.max(-UiScale.px(6) - chartCard.pad, root.hoverTipY - height - UiScale.px(10))
             }
 
-            RowLayout {
+            Row {
                 id: chartRow
                 anchors.fill: parent
                 spacing: UiScale.px(6)
@@ -753,10 +753,8 @@ Item {
                         required property var modelData
                         required property int index
                         // Equal columns, whatever the label
-                        Layout.preferredWidth: (chartRow.width - chartRow.spacing * (root.chartData.length - 1)) / root.chartData.length
-                        Layout.minimumWidth: 0
-                        Layout.maximumWidth: Layout.preferredWidth
-                        Layout.fillHeight: true
+                        width: (chartRow.width - chartRow.spacing * (root.chartData.length - 1)) / root.chartData.length
+                        height: chartRow.height
                         spacing: UiScale.px(4)
 
                         // Segments stacked in the donut's task order
@@ -775,9 +773,15 @@ Item {
                         readonly property real barWidth: Math.min(UiScale.px(26), Math.max(UiScale.px(10), UiScale.px(200) / root.chartData.length))
 
                         IrisText {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideNone
                             visible: barColumn.modelData.minutes > 0 && root.chartData.length <= 12
-                            text: Core.fmtMinutes(barColumn.modelData.minutes)
+                            // Whole hours once the columns are narrower than "65h 27m"
+                            text: root.chartData.length > 8 && barColumn.modelData.minutes >= 60
+                                ? Translation.tr("%1h").arg(Math.round(barColumn.modelData.minutes / 60))
+                                : Core.fmtMinutes(barColumn.modelData.minutes)
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             font.features: { "tnum": 1 }
                             font.weight: Font.DemiBold
@@ -804,8 +808,9 @@ Item {
                                 id: barRect
                                 anchors.bottom: parent.bottom
                                 width: parent.width
+                                // min(): the bars can update a frame before chartMax and would shoot up
                                 height: barColumn.modelData.minutes > 0
-                                    ? Math.max(Math.min(width, UiScale.px(6)), parent.height * (barColumn.modelData.minutes / root.chartMax))
+                                    ? Math.max(Math.min(width, UiScale.px(6)), parent.height * Math.min(1, barColumn.modelData.minutes / root.chartMax))
                                     : 0
                                 radius: Math.min(UiScale.px(8), width / 2)
                                 color: "transparent"
@@ -852,7 +857,10 @@ Item {
                             }
                         }
                         IrisText {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideNone
                             text: barColumn.modelData.label
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             font.weight: barColumn.isCurrent ? Font.DemiBold : Font.Normal

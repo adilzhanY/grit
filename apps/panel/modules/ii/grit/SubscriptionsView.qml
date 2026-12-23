@@ -962,7 +962,8 @@ Item {
                     color: GritColors.fg3
                 }
 
-                RowLayout {
+                Row {
+                    id: barsRow
                     anchors.fill: parent
                     spacing: root.subs.timeline.length > 12 ? UiScale.px(2) : UiScale.px(6)
 
@@ -972,15 +973,19 @@ Item {
                             id: barColumn
                             required property var modelData
                             required property int index
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
+                            // Equal columns, whatever the label
+                            width: (barsRow.width - barsRow.spacing * (root.subs.timeline.length - 1)) / root.subs.timeline.length
+                            height: barsRow.height
                             spacing: UiScale.px(4)
 
                             readonly property var segments: root.barSegments(barColumn.modelData.perService)
                             readonly property bool bucketHovered: root.hoverBucket === barColumn.index
 
                             IrisText {
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideNone
                                 visible: barColumn.modelData.total > 0 && root.subs.timeline.length <= 8
                                 text: root.shortEur(barColumn.modelData.total)
                                 font.pixelSize: Appearance.font.pixelSize.smallest
@@ -1057,7 +1062,10 @@ Item {
                                 }
                             }
                             IrisText {
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideNone
                                 text: barColumn.modelData.tick ? barColumn.modelData.label : ""
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 color: barColumn.bucketHovered ? GritColors.fg : GritColors.fg3

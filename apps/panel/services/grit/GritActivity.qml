@@ -185,7 +185,7 @@ Singleton {
                     // up twice, so the letters cannot be read as an axis.
                     const label = root.mode === "year" ? String(monthNum)
                         : `${name} ${mm.slice(2, 4)}`;
-                    push(label, root.mode === "year" || Number(mm.slice(5, 7)) % 3 === 1,
+                    push(label, root.mode === "year" || months.length <= 8 || monthNum % 3 === 1,
                         root.dateOf(mm), root.dateOf(root.addMonths(mm, 1)));
                 }
             } else {
