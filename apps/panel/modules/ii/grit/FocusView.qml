@@ -1242,9 +1242,8 @@ Item {
                             icon: "close"
                             clickable: true
                             size: UiScale.px(28)
+                            tone: "ghost"
                             tip: Translation.tr("Delete")
-                            opacity: rowHover.hovered ? 1 : 0
-                            enabled: rowHover.hovered
                             onClicked: {
                                 const row = sessionRow.modelData;
                                 GritConfirm.ask(
@@ -1253,9 +1252,6 @@ Item {
                                         .arg(row.name)
                                         .arg(Core.fmtMinutes(row.minutes)),
                                     () => GritStore.deleteDayLog(row.id));
-                            }
-                            Behavior on opacity {
-                                NumberAnimation { duration: Iris.colorDuration; easing.type: Easing.OutCubic }
                             }
                         }
                     }
