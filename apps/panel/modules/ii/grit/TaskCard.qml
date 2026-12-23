@@ -53,6 +53,7 @@ Rectangle {
     border.width: root.kbFocused ? Iris.focusRingWidth : 0
     border.color: Iris.focusRingColor
     opacity: root.dimmed || root.done ? 0.5 : 1
+    layer.enabled: opacity < 1 && actions.visible // one picture, or the title shows through the actions
 
     Behavior on color {
         ColorAnimation { duration: Iris.colorDuration }
@@ -133,6 +134,7 @@ Rectangle {
         spacing: UiScale.px(6)
 
         RowLayout {
+            id: headRow
             Layout.fillWidth: true
             spacing: UiScale.px(12)
 
@@ -247,85 +249,17 @@ Rectangle {
 
             // Reading: always out, since it is the point of the task
             CardIconButton {
+                id: readButton
+                size: UiScale.px(28)
+                iconSize: Appearance.font.pixelSize.normal
                 visible: !!root.reading
                 iconName: "visibility"
                 onClicked: GritRead.open(root.reading)
             }
 
-            // Hover actions, also out while keyboard-focused (with mnemonics)
-            RowLayout {
-                spacing: UiScale.px(4)
-                visible: root.hovered || root.kbFocused
-
-                CardIconButton {
-                    visible: !root.compact
-                    iconName: "wb_sunny"
-                    hintKey: "w"
-                    active: !!root.task?.starredMyDay
-                    onClicked: GritStore.updateTask(root.task.id, { starredMyDay: !root.task.starredMyDay })
-                }
-                CardIconButton {
-                    visible: !root.compact
-                    iconName: "star"
-                    active: !!root.task?.important
-                    onClicked: GritStore.updateTask(root.task.id, { important: !root.task.important })
-                }
-                CardIconButton {
-                    visible: !root.compact && (root.task?.listType ?? "") !== "bad"
-                    iconName: "account_tree"
-                    hintKey: "o"
-                    active: root.subtasksExpanded
-                    onClicked: GritStore.setSubtasksExpanded(root.task.id, !root.subtasksExpanded)
-                }
-                // Buy a Must off for wallet XP. Only worth offering on a Must
-                // that is still open, and only when you can actually afford it.
-                CardIconButton {
-                    visible: !root.compact && (root.task?.listType ?? "") === "must"
-                        && GritStore.xp >= Core.MUST_BUY_COST
-                    iconName: "paid"
-                    onClicked: {
-                        const task = root.task;
-                        GritConfirm.ask(
-                            Translation.tr("Buy off \"%1\"?").arg(task.title),
-                            Translation.tr("%1 XP from your wallet. It ticks off and pays nothing, but your quota and streak survive.")
-                                .arg(Core.MUST_BUY_COST),
-                            () => {
-                                if (GritStore.buyMustCompletion(task))
-                                    GritToast.show(Translation.tr("Bought off: %1").arg(task.title), "paid");
-                            }, Translation.tr("Buy off"), false);
-                    }
-                }
-                CardIconButton {
-                    iconName: "content_copy"
-                    hintKey: "y"
-                    onClicked: {
-                        const title = root.task?.title ?? "";
-                        Quickshell.clipboardText = title;
-                        GritToast.show(Translation.tr("Copied \"%1\"").arg(title));
-                    }
-                }
-                CardIconButton {
-                    visible: !root.compact
-                    iconName: "edit"
-                    hintKey: "e"
-                    onClicked: GritEdit.open(root.task)
-                }
-                CardIconButton {
-                    visible: !root.compact
-                    iconName: "delete"
-                    hintKey: "d"
-                    onClicked: {
-                        const taskId = root.task.id;
-                        GritConfirm.ask(
-                            Translation.tr("Delete task?"),
-                            root.task?.title ?? "",
-                            () => GritStore.deleteTask(taskId));
-                    }
-                }
-            }
-
             // XP: the reward, quiet beside the title
             IrisChip {
+                id: xpChip
                 text: `${root.task?.points ?? 0}`
             }
         }
@@ -457,6 +391,109 @@ Rectangle {
         }
     }
 
+    // Hover actions, also out while keyboard-focused (with mnemonics). They lie
+    // over the end of the title: beside it they took its width, and the card
+    // wrapped and grew under the pointer
+    Row {
+        id: actions
+        x: cardColumn.x + cardColumn.width - xpChip.width - headRow.spacing
+            - (readButton.visible ? readButton.width + headRow.spacing : 0) - width
+        y: cardColumn.y
+        height: headRow.height
+        opacity: root.hovered || root.kbFocused ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity {
+            NumberAnimation { duration: Iris.colorDuration; easing.type: Easing.OutCubic }
+        }
+
+        Rectangle { // The title fades out under them
+            width: UiScale.px(20)
+            height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.alpha(root.color, 0) }
+                GradientStop { position: 1; color: root.color }
+            }
+        }
+        Rectangle {
+            width: actionRow.implicitWidth
+            height: parent.height
+            color: root.color
+
+            RowLayout {
+                id: actionRow
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: UiScale.px(2)
+
+                CardIconButton {
+                    visible: !root.compact
+                    iconName: "wb_sunny"
+                    hintKey: "w"
+                    active: !!root.task?.starredMyDay
+                    onClicked: GritStore.updateTask(root.task.id, { starredMyDay: !root.task.starredMyDay })
+                }
+                CardIconButton {
+                    visible: !root.compact
+                    iconName: "star"
+                    active: !!root.task?.important
+                    onClicked: GritStore.updateTask(root.task.id, { important: !root.task.important })
+                }
+                CardIconButton {
+                    visible: !root.compact && (root.task?.listType ?? "") !== "bad"
+                    iconName: "account_tree"
+                    hintKey: "o"
+                    active: root.subtasksExpanded
+                    onClicked: GritStore.setSubtasksExpanded(root.task.id, !root.subtasksExpanded)
+                }
+                // Buy a Must off for wallet XP. Only worth offering on a Must
+                // that is still open, and only when you can actually afford it.
+                CardIconButton {
+                    visible: !root.compact && (root.task?.listType ?? "") === "must"
+                        && GritStore.xp >= Core.MUST_BUY_COST
+                    iconName: "paid"
+                    onClicked: {
+                        const task = root.task;
+                        GritConfirm.ask(
+                            Translation.tr("Buy off \"%1\"?").arg(task.title),
+                            Translation.tr("%1 XP from your wallet. It ticks off and pays nothing, but your quota and streak survive.")
+                                .arg(Core.MUST_BUY_COST),
+                            () => {
+                                if (GritStore.buyMustCompletion(task))
+                                    GritToast.show(Translation.tr("Bought off: %1").arg(task.title), "paid");
+                            }, Translation.tr("Buy off"), false);
+                    }
+                }
+                CardIconButton {
+                    iconName: "content_copy"
+                    hintKey: "y"
+                    onClicked: {
+                        const title = root.task?.title ?? "";
+                        Quickshell.clipboardText = title;
+                        GritToast.show(Translation.tr("Copied \"%1\"").arg(title));
+                    }
+                }
+                CardIconButton {
+                    visible: !root.compact
+                    iconName: "edit"
+                    hintKey: "e"
+                    onClicked: GritEdit.open(root.task)
+                }
+                CardIconButton {
+                    visible: !root.compact
+                    iconName: "delete"
+                    hintKey: "d"
+                    onClicked: {
+                        const taskId = root.task.id;
+                        GritConfirm.ask(
+                            Translation.tr("Delete task?"),
+                            root.task?.title ?? "",
+                            () => GritStore.deleteTask(taskId));
+                    }
+                }
+            }
+        }
+    }
+
     // A small round action: the card-tone disc, white when its state is on.
     // While the card holds keyboard focus the glyph gives way to its key.
     component CardIconButton: IrisDisc {
@@ -465,13 +502,13 @@ Rectangle {
         property bool small: false
         property string hintKey: ""
 
-        size: UiScale.px(small ? 24 : 28)
+        size: UiScale.px(24)
         tone: "card"
         clickable: true
         icon: iconName
         on: active
         iconFill: active
-        iconSize: small ? Appearance.font.pixelSize.smaller : Appearance.font.pixelSize.normal
+        iconSize: small ? Appearance.font.pixelSize.smaller : Appearance.font.pixelSize.small
         text: root.kbFocused ? hintKey : ""
     }
 }
