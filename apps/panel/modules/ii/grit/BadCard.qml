@@ -119,6 +119,7 @@ IrisCard {
                 id: skull
                 size: UiScale.px(34)
                 icon: "skull"
+                tone: "card"
             }
             // f-mode jump letter, over the skull
             IrisKeycap {

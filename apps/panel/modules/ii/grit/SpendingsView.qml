@@ -198,12 +198,13 @@ Item {
                         placeholderText: Translation.tr("Place")
                         onAccepted: root.submit()
                     }
-                    // The main action: white once there is an amount to
-                    // log, a dark disc until then so it never disappears.
+                    // The main action: the accent once there is an amount to
+                    // log, a grey disc until then so it never disappears.
                     IrisDisc {
                         id: addButton
                         size: UiScale.px(52)
                         icon: "add"
+                        tone: "card"
                         on: root.canSubmit
                         clickable: root.canSubmit
                         onClicked: root.submit()
@@ -261,6 +262,7 @@ Item {
                                 anchors.centerIn: parent
                                 size: UiScale.px(40)
                                 icon: catChip.modelData.icon
+                                tone: "card"
                                 on: catChip.picked
                                 filled: catChip.picked
                                 clickable: true
