@@ -240,9 +240,9 @@ export const DEFAULT_SETTINGS: Settings = {
   soundsEnabled: true,
   calorieLimit: 2000,
   weightUnit: "kg",
-  heightCm: 177,
+  heightCm: 175,
   sex: "male",
-  birthday: "2005-01-28",
+  birthday: "2000-01-01",
   focusTasks: [],
 };
 
