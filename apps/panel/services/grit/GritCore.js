@@ -1101,20 +1101,24 @@ function fmtMoneyShort(amount, currency) {
 }
 
 /**
- * Parse a typed amount. Accepts "40", "40.5", "40,50" and a leading symbol,
- * so pasting "€12,90" from a receipt works. Returns null when there is no
- * number to read, which is what keeps the empty form from logging a zero.
+ * Parse a typed amount. Accepts "40", "40.5", "40,50" and a symbol before or
+ * after it, so pasting "€12,90" from a receipt works. "1.000" and "1,000" are
+ * a thousand, nobody types three decimals of money. Returns null when there is
+ * no single number to read ("", "5+3"), so the form never logs a guess.
  */
 function parseAmount(text) {
     if (text === undefined || text === null)
         return null;
-    const cleaned = String(text).replace(/[^0-9.,-]/g, "").replace(",", ".");
-    if (cleaned === "" || cleaned === "-" || cleaned === ".")
+    const found = /^[^0-9.,+-]*([0-9][0-9.,]*|[.,][0-9]+)[^0-9.,+-]*$/.exec(String(text).replace(/\s/g, ""));
+    if (!found)
         return null;
-    const v = Number(cleaned);
-    if (!isFinite(v) || v < 0)
-        return null;
-    return Math.round(v * 100) / 100;
+    let t = found[1];
+    if (/^[1-9][0-9]{0,2}([.,])[0-9]{3}(\1[0-9]{3})*$/.test(t))
+        t = t.replace(/[.,]/g, "");
+    else if (t.includes(",") && t.includes("."))
+        t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "") : t.replace(/,/g, "");
+    const v = Number(t.replace(",", "."));
+    return isFinite(v) ? Math.round(v * 100) / 100 : null;
 }
 
 /** Places already used, most-used first, for the quick-pick chips. */

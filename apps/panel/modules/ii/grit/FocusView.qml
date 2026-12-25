@@ -538,7 +538,7 @@ Item {
             IrisText {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.session?.phase === "focus"
-                    ? Translation.tr("Focus done! +%1 XP").arg(Core.focusXp(root.session?.focusMin ?? 0))
+                    ? Translation.tr("Focus done! +%1 XP").arg(Math.round(Core.focusXp(root.session?.focusMin ?? 0) * GritStore.xpMultiplier.mult))
                     : Translation.tr("Rest over.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 font.weight: Font.DemiBold
