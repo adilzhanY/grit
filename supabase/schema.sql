@@ -28,7 +28,7 @@ declare
   t text;
   tables text[] := array[
     'tasks', 'completions', 'ledger', 'settings',
-    'lists', 'foods', 'day_logs', 'focus', 'spendings', 'subscriptions', 'measurements', 'rewards', 'activity'
+    'lists', 'foods', 'day_logs', 'focus', 'spendings', 'subscriptions', 'measurements', 'rewards'
   ];
 begin
   foreach t in array tables loop

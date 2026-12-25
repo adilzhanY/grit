@@ -54,6 +54,15 @@ Singleton {
         return status === 404;
     }
 
+    /**
+     * Every pull looks back this far. The tables are read one after another but
+     * share one cursor, so a phone that writes "completions" and "ledger" in the
+     * middle of a cycle moved the cursor past a row this device had not seen.
+     */
+    readonly property int pullOverlap: 5 * 60 * 1000
+    /** "table/id" -> server time of the version already taken, so looking back changes nothing twice. */
+    property var applied: ({})
+
     // Largest epoch-ms a Date can represent; guards cursor corruption (see web sync.ts)
     readonly property real maxTs: 8.64e15
 
@@ -76,6 +85,7 @@ Singleton {
         const uid = GritApi.userId;
         root.cursorSet(`push.${uid}`, 0);
         root.cursorSet(`pull.${uid}`, 0);
+        root.applied = {};
     }
 
     // ---------- The sync cycle ----------
@@ -176,7 +186,7 @@ Singleton {
 
         for (const name of root.tableList) {
             steps.push(next => {
-                GritApi.pullSince(root.remoteNames[name], new Date(pullSince).toISOString(), (status, rows) => {
+                GritApi.pullSince(root.remoteNames[name], new Date(Math.max(0, pullSince - root.pullOverlap)).toISOString(), (status, rows) => {
                     if (root.isMissingTable(status)) {
                         root.noteMissing(name);
                         return next(null);
@@ -192,18 +202,18 @@ Singleton {
                             const remoteMs = new Date(row.updated_at).getTime();
                             if (isFinite(remoteMs) && remoteMs > maxSeen && remoteMs <= root.maxTs)
                                 maxSeen = remoteMs;
-                            if (row.deleted) {
-                                GritStore.deleteRow(name, row.id);
+                            if (root.applied[`${name}/${row.id}`] === row.updated_at)
                                 continue;
-                            }
                             const existing = GritStore.getRow(name, row.id);
-                            // Keep our copy only if we hold an unpushed local edit
-                            const locallyDirty = !!existing && (existing.updatedAt ?? 0) > pushSince[name];
-                            if (!locallyDirty) {
-                                // Stamp with OUR cycle-start time (device clock domain)
-                                const applied = Object.assign({}, row.data, { updatedAt: startedAt });
-                                GritStore.putRow(name, applied);
-                            }
+                            // Keep our copy only if we hold an unpushed local edit.
+                            // Not noted as applied, so the next cycle looks again.
+                            if (existing && (existing.updatedAt ?? 0) > pushSince[name])
+                                continue;
+                            root.applied[`${name}/${row.id}`] = row.updated_at;
+                            if (row.deleted)
+                                GritStore.deleteRow(name, row.id);
+                            else // Stamp with OUR cycle-start time (device clock domain)
+                                GritStore.putRow(name, Object.assign({}, row.data, { updatedAt: startedAt }));
                         }
                     } finally {
                         // endBatch first, so the single coalesced recompute still
