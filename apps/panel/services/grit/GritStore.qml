@@ -1119,12 +1119,14 @@ Singleton {
         return root.batch(() => {
             const date = Core.localDay(endTs);
             const base = Core.focusXp(a.focusMin);
-            root.addLedger({ type: "focus_log", delta: base, meta: `focus ${a.focusMin}m`, timestamp: endTs });
+            // Ids from the session: finished on two devices, it is still logged and paid once
+            root.addLedger({ id: `focus:${a.startedAt}`, type: "focus_log", delta: base, meta: `focus ${a.focusMin}m`, timestamp: endTs });
             const before = root.db.dayLogs.filter(l => l.kind === "focus" && l.date === date).length;
             let bonus = 0;
             if ((before + 1) % Core.FOCUS_SET_SIZE === 0) {
                 bonus = Core.FOCUS_SET_XP;
                 root.addLedger({
+                    id: `focusset:${a.startedAt}`,
                     type: "focus_log",
                     delta: bonus,
                     meta: `pomodoro set ×${Core.FOCUS_SET_SIZE}`,
@@ -1132,7 +1134,7 @@ Singleton {
                 });
             }
             const log = {
-                id: Core.uid(),
+                id: `focus:${a.startedAt}`,
                 kind: "focus",
                 date: date,
                 loggedAt: endTs,
@@ -1189,10 +1191,10 @@ Singleton {
                 return null;
             const fxp = Core.focusXp(elapsedMin);
             if (fxp !== 0) {
-                root.addLedger({ type: "focus_log", delta: fxp, meta: `focus ${elapsedMin}m`, timestamp: ts });
+                root.addLedger({ id: `focus:${a.startedAt}`, type: "focus_log", delta: fxp, meta: `focus ${elapsedMin}m`, timestamp: ts });
             }
             const log = {
-                id: Core.uid(),
+                id: `focus:${a.startedAt}`,
                 kind: "focus",
                 date: Core.localDay(ts),
                 loggedAt: ts,
