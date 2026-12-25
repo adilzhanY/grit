@@ -1076,8 +1076,9 @@ function fmtMoney(amount, currency) {
     const v = Number(amount) || 0;
     const neg = v < 0;
     const abs = Math.abs(v);
-    const cents = Math.round(abs * 100) % 100;
-    const whole = groupDigits(String(Math.floor(abs)));
+    const all = Math.round(abs * 100); // rounded once, or 14.999 prints as 14
+    const cents = all % 100;
+    const whole = groupDigits(String(Math.floor(all / 100)));
     const body = cents === 0 ? whole : `${whole}.${String(cents).padStart(2, "0")}`;
     return `${neg ? "−" : ""}${currencySymbol(currency)}${body}`;
 }
