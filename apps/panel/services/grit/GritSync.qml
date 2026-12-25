@@ -25,20 +25,26 @@ Singleton {
         tasks: "tasks", completions: "completions", ledger: "ledger",
         settings: "settings", lists: "lists", foods: "foods",
         dayLogs: "day_logs", focus: "focus", spendings: "spendings",
-        subscriptions: "subscriptions", measurements: "measurements"
+        subscriptions: "subscriptions", measurements: "measurements", rewards: "rewards"
     })
-    readonly property var tableList: ["tasks", "completions", "ledger", "settings", "lists", "foods", "dayLogs", "focus", "spendings", "subscriptions", "measurements"]
+    readonly property var tableList: ["tasks", "completions", "ledger", "settings", "lists", "foods", "dayLogs", "focus", "spendings", "subscriptions", "measurements", "rewards"]
 
     /**
      * Tables the server does not have yet. A table added to the app before its
      * SQL is applied used to abort the whole cycle on the first 404, which took
      * every other table's sync down with it. Now the missing one is skipped and
-     * named, and the push cursor is held back (see below) so nothing written
-     * during the gap is lost once the table finally appears.
+     * named, and only its own push cursor is held back (see below), so nothing
+     * written during the gap is lost once the table finally appears.
      */
     property var missingTables: []
 
+    /** The push cursor of one table the server lacks. It got nothing yet, so all its rows count as unsent. */
+    function heldKey(name) {
+        return `push.${GritApi.userId}.${name}`;
+    }
+
     function noteMissing(name) {
+        root.cursorSet(root.heldKey(name), 0);
         if (root.missingTables.indexOf(name) < 0)
             root.missingTables = root.missingTables.concat([name]);
     }
@@ -82,7 +88,10 @@ Singleton {
         root.missingTables = [];
 
         const userId = GritApi.userId;
-        const pushSince = root.cursorGet(`push.${userId}`);
+        // A held-back table has a cursor of its own, every other one shares push.<user>
+        const pushSince = {};
+        for (const name of root.tableList)
+            pushSince[name] = root.cursorGet(GritStore.cursors[root.heldKey(name)] === undefined ? `push.${userId}` : root.heldKey(name));
         const startedAt = Date.now();
 
         // Backfill missing updatedAt + clamp future stamps (clock-skew repair),
@@ -104,7 +113,7 @@ Singleton {
         // ---- Push dirty rows per table ----
         for (const name of root.tableList) {
             steps.push(next => {
-                const dirty = GritStore.db[name].filter(r => (r.updatedAt ?? 0) > pushSince);
+                const dirty = GritStore.db[name].filter(r => (r.updatedAt ?? 0) > pushSince[name]);
                 if (dirty.length === 0)
                     return next(null);
                 const payload = dirty.map(r => ({
@@ -127,7 +136,7 @@ Singleton {
         // ---- Push tombstones per table ----
         for (const name of root.tableList) {
             steps.push(next => {
-                const tombs = GritStore.db.tombstones.filter(t => t.table === name && t.updatedAt > pushSince);
+                const tombs = GritStore.db.tombstones.filter(t => t.table === name && t.updatedAt > pushSince[name]);
                 if (tombs.length === 0)
                     return next(null);
                 const payload = tombs.map(t => ({
@@ -151,12 +160,15 @@ Singleton {
         let pullSince = 0;
         let maxSeen = 0;
         steps.push(next => {
-            // Holding the cursor back while a table is missing means every dirty
-            // row is offered again next cycle. Upserts are idempotent, so the
-            // only cost is bandwidth until the schema catches up, and the gain
-            // is that no local write is silently dropped from sync.
-            if (root.missingTables.length === 0)
-                root.cursorSet(`push.${userId}`, startedAt);
+            // Only a missing table offers its rows again next cycle. Holding back
+            // the shared cursor sent weeks of old rows of EVERY table again each
+            // minute, and they overwrote what another device had changed since.
+            const cursors = GritStore.cursors;
+            for (const name of root.tableList) {
+                if (root.missingTables.indexOf(name) < 0)
+                    delete cursors[root.heldKey(name)];
+            }
+            root.cursorSet(`push.${userId}`, startedAt);
             pullSince = root.cursorGet(`pull.${userId}`);
             maxSeen = pullSince;
             next(null);
@@ -186,7 +198,7 @@ Singleton {
                             }
                             const existing = GritStore.getRow(name, row.id);
                             // Keep our copy only if we hold an unpushed local edit
-                            const locallyDirty = !!existing && (existing.updatedAt ?? 0) > pushSince;
+                            const locallyDirty = !!existing && (existing.updatedAt ?? 0) > pushSince[name];
                             if (!locallyDirty) {
                                 // Stamp with OUR cycle-start time (device clock domain)
                                 const applied = Object.assign({}, row.data, { updatedAt: startedAt });

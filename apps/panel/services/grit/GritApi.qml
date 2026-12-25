@@ -161,10 +161,16 @@ Singleton {
                   { "Prefer": "resolution=merge-duplicates,return=minimal" });
     }
 
-    /** Pull rows of a table changed after the given ISO timestamp. */
-    function pullSince(table, sinceIso, callback) {
-        const query = `${table}?select=*&user_id=eq.${root.userId}&updated_at=gt.${encodeURIComponent(sinceIso)}`;
-        root.rest("GET", query, null, callback);
+    /** Pull rows of a table changed after the given ISO timestamp. Supabase gives 1000 rows at most per answer. */
+    function pullSince(table, sinceIso, callback, got) {
+        const rows = got ?? [];
+        const query = `${table}?select=*&user_id=eq.${root.userId}&updated_at=gt.${encodeURIComponent(sinceIso)}`
+            + `&order=updated_at.asc,id.asc&limit=1000&offset=${rows.length}`;
+        root.rest("GET", query, null, (status, page) => {
+            if (status !== 200 || !page || page.length < 1000)
+                return callback(status, status === 200 ? rows.concat(page ?? []) : page);
+            root.pullSince(table, sinceIso, callback, rows.concat(page));
+        });
     }
 
     // ---------- Session persistence ----------

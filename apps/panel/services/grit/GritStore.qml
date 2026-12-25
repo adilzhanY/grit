@@ -20,8 +20,6 @@ Singleton {
     property var db: ({
         tasks: [], completions: [], ledger: [], settings: [],
         lists: [], foods: [], dayLogs: [], focus: [], spendings: [], subscriptions: [], measurements: [],
-        // Local-only: the Shop catalogue has no Supabase table, so it never
-        // syncs. Purchases still ride the ledger, so XP agrees everywhere.
         rewards: [],
         tombstones: []
     })
@@ -384,7 +382,7 @@ Singleton {
         if (root.getCompletion(task.id, date))
             return;
         root.putRow("completions", {
-            id: Core.uid(),
+            id: `${task.id}:${date}`, // the same on every device, so two ticks make one row
             taskId: task.id,
             date: date,
             completedAt: Date.now()
@@ -624,7 +622,7 @@ Singleton {
         const leftover = Math.max(0, task.points - subs.reduce((sum, s) => sum + (s.awardedXp ?? 0), 0));
         if (task.recurrence) {
             root.putRow("completions", {
-                id: Core.uid(),
+                id: `${task.id}:${date}`,
                 taskId: task.id,
                 date: date,
                 completedAt: Date.now()
@@ -860,7 +858,7 @@ Singleton {
                 root.patchRow("dayLogs", todays.id, { weightKg: weightKg, awardedXp: wxp, loggedAt: Date.now() });
                 log = root.getRow("dayLogs", todays.id);
             } else {
-                log = root.addDayLog({ kind: "weight", date: date, awardedXp: wxp, weightKg: weightKg });
+                log = root.addDayLog({ id: `weight:${date}`, kind: "weight", date: date, awardedXp: wxp, weightKg: weightKg });
             }
             // Logging weight is what the weight Must asks for. completeMust does
             // nothing on a day already done, so a second log never pays twice.
@@ -1421,7 +1419,7 @@ Singleton {
                 meta: `bought off: ${task.title}`
             });
             root.putRow("completions", {
-                id: Core.uid(), taskId: task.id, date: date, completedAt: Date.now()
+                id: `${task.id}:${date}`, taskId: task.id, date: date, completedAt: Date.now()
             });
             return true;
         });
