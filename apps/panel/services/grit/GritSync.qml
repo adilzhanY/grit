@@ -8,9 +8,10 @@ import "GritCore.js" as Core
 
 /**
  * Delta sync between GritStore and Supabase, ported from the web app's
- * sync.ts. Last-write-wins per row; push local rows dirtied since the push
- * cursor (device clock), pull rows past the pull cursor (server clock),
- * tombstones carry deletes. The append-only ledger makes real conflicts rare.
+ * sync.ts. First pull rows past the pull cursor (server clock) and merge them
+ * with our unsent changes field by field (Core.settleRow), then push the rows
+ * dirtied since the push cursor (device clock). Tombstones carry deletes.
+ * Pushing first sent whole rows over a change of the phone nobody had seen.
  */
 Singleton {
     id: root
@@ -49,9 +50,9 @@ Singleton {
             root.missingTables = root.missingTables.concat([name]);
     }
 
-    /** PostgREST answers 404 (PGRST205) for a table that is not in its schema cache. */
-    function isMissingTable(status) {
-        return status === 404;
+    /** PostgREST answers 404 with PGRST205 for a table it does not know. Any other 404 is a problem on the way. */
+    function isMissingTable(status, resp) {
+        return status === 404 && resp?.code === "PGRST205";
     }
 
     /**
@@ -119,75 +120,14 @@ Singleton {
         }
 
         const steps = [];
+        const pullSince = root.cursorGet(`pull.${userId}`);
+        let maxSeen = pullSince;
 
-        // ---- Push dirty rows per table ----
-        for (const name of root.tableList) {
-            steps.push(next => {
-                const dirty = GritStore.db[name].filter(r => (r.updatedAt ?? 0) > pushSince[name]);
-                if (dirty.length === 0)
-                    return next(null);
-                const payload = dirty.map(r => ({
-                    id: String(r.id),
-                    user_id: userId,
-                    data: r,
-                    updated_at: new Date(r.updatedAt ?? Date.now()).toISOString(),
-                    deleted: false
-                }));
-                GritApi.upsert(root.remoteNames[name], payload, (status, resp) => {
-                    if (root.isMissingTable(status)) {
-                        root.noteMissing(name);
-                        return next(null);
-                    }
-                    next(status >= 200 && status < 300 ? null : `push ${name}: HTTP ${status}`);
-                });
-            });
-        }
-
-        // ---- Push tombstones per table ----
-        for (const name of root.tableList) {
-            steps.push(next => {
-                const tombs = GritStore.db.tombstones.filter(t => t.table === name && t.updatedAt > pushSince[name]);
-                if (tombs.length === 0)
-                    return next(null);
-                const payload = tombs.map(t => ({
-                    id: String(t.id),
-                    user_id: userId,
-                    data: {},
-                    updated_at: new Date(t.updatedAt).toISOString(),
-                    deleted: true
-                }));
-                GritApi.upsert(root.remoteNames[name], payload, (status, resp) => {
-                    if (root.isMissingTable(status)) {
-                        root.noteMissing(name);
-                        return next(null);
-                    }
-                    next(status >= 200 && status < 300 ? null : `push tombstones ${name}: HTTP ${status}`);
-                });
-            });
-        }
-
-        // ---- Advance the push cursor, then pull ----
-        let pullSince = 0;
-        let maxSeen = 0;
-        steps.push(next => {
-            // Only a missing table offers its rows again next cycle. Holding back
-            // the shared cursor sent weeks of old rows of EVERY table again each
-            // minute, and they overwrote what another device had changed since.
-            const cursors = GritStore.cursors;
-            for (const name of root.tableList) {
-                if (root.missingTables.indexOf(name) < 0)
-                    delete cursors[root.heldKey(name)];
-            }
-            root.cursorSet(`push.${userId}`, startedAt);
-            pullSince = root.cursorGet(`pull.${userId}`);
-            maxSeen = pullSince;
-            next(null);
-        });
-
+        // ---- Pull ----
         for (const name of root.tableList) {
             steps.push(next => {
                 GritApi.pullSince(root.remoteNames[name], new Date(Math.max(0, pullSince - root.pullOverlap)).toISOString(), (status, rows) => {
-                    if (root.isMissingTable(status)) {
+                    if (root.isMissingTable(status, rows)) {
                         root.noteMissing(name);
                         return next(null);
                     }
@@ -204,16 +144,8 @@ Singleton {
                                 maxSeen = remoteMs;
                             if (root.applied[`${name}/${row.id}`] === row.updated_at)
                                 continue;
-                            const existing = GritStore.getRow(name, row.id);
-                            // Keep our copy only if we hold an unpushed local edit.
-                            // Not noted as applied, so the next cycle looks again.
-                            if (existing && (existing.updatedAt ?? 0) > pushSince[name])
-                                continue;
                             root.applied[`${name}/${row.id}`] = row.updated_at;
-                            if (row.deleted)
-                                GritStore.deleteRow(name, row.id);
-                            else // Stamp with OUR cycle-start time (device clock domain)
-                                GritStore.putRow(name, Object.assign({}, row.data, { updatedAt: startedAt }));
+                            root.receive(name, row, remoteMs, pushSince[name]);
                         }
                     } finally {
                         // endBatch first, so the single coalesced recompute still
@@ -225,6 +157,38 @@ Singleton {
                 });
             });
         }
+
+        // ---- Push dirty rows, then tombstones, per table ----
+        let pushedAt = 0;
+        steps.push(next => {
+            // The rows of a table are read when its turn comes, never before this moment.
+            pushedAt = Date.now();
+            next(null);
+        });
+        for (const name of root.tableList) {
+            steps.push(next => {
+                const rows = GritStore.db[name].filter(r => (r.updatedAt ?? 0) > pushSince[name]);
+                root.push(name, rows.map(r => ({ id: r.id, data: r, updatedAt: r.updatedAt, deleted: false })), pushedAt, next);
+            });
+            steps.push(next => {
+                const tombs = GritStore.db.tombstones.filter(t => t.table === name && t.updatedAt > pushSince[name]);
+                root.push(name, tombs.map(t => ({ id: t.id, data: {}, updatedAt: t.updatedAt, deleted: true })), pushedAt, next);
+            });
+        }
+
+        // ---- Advance the push cursor ----
+        steps.push(next => {
+            // Only a missing table offers its rows again next cycle. Holding back
+            // the shared cursor sent weeks of old rows of EVERY table again each
+            // minute, and they overwrote what another device had changed since.
+            const cursors = GritStore.cursors;
+            for (const name of root.tableList) {
+                if (root.missingTables.indexOf(name) < 0)
+                    delete cursors[root.heldKey(name)];
+            }
+            root.cursorSet(`push.${userId}`, pushedAt - 1); // a change in this very millisecond goes out again
+            next(null);
+        });
 
         root.runSteps(steps, err => {
             if (err) {
@@ -240,6 +204,65 @@ Singleton {
                 }
             }
             root.syncing = false;
+        });
+    }
+
+    /** One row of the server, taken as it is or merged with our unsent change. */
+    function receive(name, row, remoteMs, pushSince) {
+        const key = `${name}/${row.id}`;
+        const theirs = row.deleted ? null : Object.assign({}, row.data);
+        const mine = GritStore.getRow(name, row.id) ?? null;
+        const tomb = mine ? undefined : GritStore.db.tombstones.find(t => t.table === name && t.id === row.id);
+        const mineAt = mine?.updatedAt ?? tomb?.updatedAt ?? 0;
+        const kept = mineAt > pushSince
+            ? Core.settleRow(name, GritStore.bases[key], mine, theirs, mineAt, row.deleted ? remoteMs : theirs.updatedAt ?? remoteMs)
+            : theirs;
+        if (kept === theirs) {
+            delete GritStore.bases[key];
+            if (!theirs)
+                GritStore.deleteRow(name, row.id);
+            else // Not newer than the push cursor, or our next push would send it back
+                GritStore.putRow(name, Object.assign(theirs, { updatedAt: pushSince }));
+        } else if (kept) {
+            GritStore.bases[key] = theirs;
+            GritStore.putRow(name, Object.assign({}, kept, { updatedAt: mineAt }));
+        }
+    }
+
+    function push(name, changes, pushedAt, next) {
+        if (changes.length === 0 || root.missingTables.indexOf(name) >= 0)
+            return next(null);
+        // Whatever changes from now on differs from what is on its way.
+        const bases = {};
+        for (const c of changes) {
+            const key = `${name}/${c.id}`;
+            if (key in GritStore.bases)
+                bases[key] = GritStore.bases[key];
+            delete GritStore.bases[key];
+        }
+        const payload = changes.map(c => ({
+            id: String(c.id),
+            user_id: GritApi.userId,
+            data: c.data,
+            updated_at: new Date(c.updatedAt ?? Date.now()).toISOString(),
+            deleted: c.deleted
+        }));
+        GritApi.upsert(root.remoteNames[name], payload, (status, resp) => {
+            if (status >= 200 && status < 300) {
+                // The next cycle offers these again, because the cursor stops before them.
+                for (const c of changes) {
+                    const key = `${name}/${c.id}`;
+                    if (!c.deleted && c.updatedAt >= pushedAt && !(key in GritStore.bases))
+                        GritStore.bases[key] = JSON.parse(JSON.stringify(c.data));
+                }
+                return next(null);
+            }
+            Object.assign(GritStore.bases, bases);
+            if (root.isMissingTable(status, resp)) {
+                root.noteMissing(name);
+                return next(null);
+            }
+            next(`push ${name}: HTTP ${status}`);
         });
     }
 

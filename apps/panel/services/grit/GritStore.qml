@@ -25,6 +25,9 @@ Singleton {
     })
     // Sync cursors, owned by GritSync but persisted alongside the data
     property var cursors: ({})
+    // "table/id" -> how a row looked before its first unsent change, null for a new one.
+    // GritSync needs it to merge a change of the phone into ours field by field.
+    property var bases: ({})
 
     property int revision: 0
     // UI-only, not persisted: which task cards have their subtask list open.
@@ -36,6 +39,14 @@ Singleton {
     property int lastKnownLevel: -1
 
     signal localChange()
+    signal beforeWrite(string table, string id)
+    onBeforeWrite: (table, id) => {
+        const key = `${table}/${id}`;
+        if (key in root.bases)
+            return;
+        const row = root.getRow(table, id);
+        root.bases[key] = row ? JSON.parse(JSON.stringify(row)) : null;
+    }
     signal focusMustCompleted(string title, int xp)
     signal levelUp(int newLevel)
     signal xpEvent(string kind, real delta, string label)
@@ -160,6 +171,8 @@ Singleton {
     }
 
     function putRow(table, row) {
+        if (!root.suppress)
+            root.beforeWrite(table, row.id);
         root.stamp(row);
         const arr = root.db[table];
         const i = arr.findIndex(r => r.id === row.id);
@@ -181,6 +194,8 @@ Singleton {
         const row = root.getRow(table, id);
         if (!row)
             return;
+        if (!root.suppress)
+            root.beforeWrite(table, id);
         for (const key in patch) {
             if (patch[key] === undefined)
                 delete row[key];
@@ -196,6 +211,8 @@ Singleton {
         const i = arr.findIndex(r => r.id === id);
         if (i < 0)
             return;
+        if (!root.suppress)
+            root.beforeWrite(table, id);
         arr.splice(i, 1);
         if (!root.suppress) {
             const tombs = root.db.tombstones;
@@ -306,6 +323,21 @@ Singleton {
         root.xpEvent(entry.type, delta, entry.meta ?? "");
     }
 
+    /**
+     * Takes back what was paid for something. Payments have the same id on every
+     * device, so done twice it is paid once, and undone twice it is taken back
+     * once. A payment from before these ids gets a counter entry of `points`.
+     */
+    function takeBack(ids, points, taskId, meta) {
+        const paid = ids.map(id => root.getRow("ledger", id)).filter(e => e);
+        for (const e of paid) {
+            root.deleteRow("ledger", e.id);
+            root.xpEvent("adjust", -e.delta, `undo: ${meta}`);
+        }
+        if (paid.length === 0 && points !== 0)
+            root.addLedger({ type: "adjust", delta: -points, taskId: taskId, meta: `undo: ${meta}` });
+    }
+
     // ---------- Settings ----------
 
     function updateSettings(patch) {
@@ -388,6 +420,7 @@ Singleton {
             completedAt: Date.now()
         });
         root.addLedger({
+            id: `tick:${task.id}:${date}`,
             type: Core.completeLedgerType(task.listType),
             delta: task.points,
             taskId: task.id,
@@ -401,12 +434,7 @@ Singleton {
         if (!existing)
             return;
         root.deleteRow("completions", existing.id);
-        root.addLedger({
-            type: "adjust",
-            delta: -task.points,
-            taskId: task.id,
-            meta: `undo: ${task.title}`
-        });
+        root.takeBack([`tick:${task.id}:${date}`], task.points, task.id, task.title);
     }
 
     // ---------- Bad slips & milestones ----------
@@ -528,6 +556,7 @@ Singleton {
         if (task.archived)
             return;
         root.addLedger({
+            id: `done:${task.id}`,
             type: Core.achieveLedgerType(task.listType),
             delta: task.points,
             taskId: task.id,
@@ -539,12 +568,7 @@ Singleton {
     function unachieve(task) {
         if (!task.archived)
             return;
-        root.addLedger({
-            type: "adjust",
-            delta: -task.points,
-            taskId: task.id,
-            meta: `undo: ${task.title}`
-        });
+        root.takeBack([`done:${task.id}`], task.points, task.id, task.title);
         root.updateTask(task.id, { archived: false, achievedAt: undefined });
     }
 
@@ -604,6 +628,11 @@ Singleton {
         return Core.subtaskDone(task, sub, root.today);
     }
 
+    /** Ledger id of a step, or of the rest of the points when the last step is done. */
+    function stepPayId(task, date, subId) {
+        return `step:${task.id}:${subId ?? "rest"}` + (task.recurrence ? `:${date}` : "");
+    }
+
     function parentDone(task, date) {
         if (task.recurrence)
             return !!root.getCompletion(task.id, date);
@@ -632,6 +661,7 @@ Singleton {
         }
         if (leftover > 0) {
             root.addLedger({
+                id: root.stepPayId(task, date),
                 type: Core.completeLedgerType(task.listType),
                 delta: leftover,
                 taskId: task.id,
@@ -646,12 +676,7 @@ Singleton {
         const fresh = root.getRow("tasks", task.id) ?? task;
         const remainder = fresh.subtaskRemainderXp ?? 0;
         if (remainder > 0) {
-            root.addLedger({
-                type: "adjust",
-                delta: -remainder,
-                taskId: task.id,
-                meta: `undo: ${task.title}`
-            });
+            root.takeBack([root.stepPayId(task, date)], remainder, task.id, task.title);
             root.patchRow("tasks", task.id, { subtaskRemainderXp: undefined });
         }
         if (task.recurrence) {
@@ -679,12 +704,7 @@ Singleton {
             if (!sub)
                 return;
             if (Core.subtaskDone(task, sub, date) && (sub.awardedXp ?? 0) > 0) {
-                root.addLedger({
-                    type: "adjust",
-                    delta: -(sub.awardedXp ?? 0),
-                    taskId: task.id,
-                    meta: `undo: ${task.title} · ${sub.title}`
-                });
+                root.takeBack([root.stepPayId(task, date, subId)], sub.awardedXp, task.id, `${task.title} · ${sub.title}`);
             }
             const rest = subs.filter(s => s.id !== subId);
             root.updateTask(task.id, { subtasks: rest });
@@ -745,12 +765,7 @@ Singleton {
             if (Core.subtaskDone(task, sub, date)) {
                 const wasDone = root.parentDone(task, date);
                 if ((sub.awardedXp ?? 0) > 0) {
-                    root.addLedger({
-                        type: "adjust",
-                        delta: -(sub.awardedXp ?? 0),
-                        taskId: task.id,
-                        meta: `undo: ${task.title} · ${sub.title}`
-                    });
+                    root.takeBack([root.stepPayId(task, date, subId)], sub.awardedXp, task.id, `${task.title} · ${sub.title}`);
                 }
                 delete subs[i].doneAt;
                 delete subs[i].awardedXp;
@@ -766,6 +781,7 @@ Singleton {
             root.updateTask(task.id, { subtasks: subs });
             if (share > 0) {
                 root.addLedger({
+                    id: root.stepPayId(task, date, subId),
                     type: Core.completeLedgerType(task.listType),
                     delta: share,
                     taskId: task.id,
@@ -805,14 +821,16 @@ Singleton {
             const burnt = steps.reduce((s, l) => s + (l.caloriesBurnt ?? 0), 0);
             const penalty = Core.foodPenalty(prevTotal, prevTotal + input.calories,
                 root.settings.calorieLimit + burnt);
+            const id = Core.uid();
             if (penalty > 0) {
                 root.addLedger({
+                    id: id,
                     type: "food_penalty",
                     delta: -penalty,
                     meta: `${input.name} · over limit`
                 });
             }
-            return root.addDayLog(Object.assign({ kind: "food", date: date, awardedXp: -penalty }, input));
+            return root.addDayLog(Object.assign({ id: id, kind: "food", date: date, awardedXp: -penalty }, input));
         });
     }
 
@@ -843,11 +861,11 @@ Singleton {
             const prev = all.find(l => l.date !== date);
             const wxp = prev ? Core.weightLossXp(prev.weightKg ?? 0, weightKg) : 0;
 
-            if (todays && todays.awardedXp !== 0) {
-                root.addLedger({ type: "adjust", delta: -todays.awardedXp, meta: "undo log: weight" });
-            }
+            if (todays)
+                root.takeBack([`weight:${date}`], todays.awardedXp, undefined, "weight");
             if (wxp > 0) {
                 root.addLedger({
+                    id: `weight:${date}`,
                     type: "weight_log",
                     delta: wxp,
                     meta: `lost ${Math.round(((prev.weightKg ?? 0) - weightKg) * 10) / 10} kg`
@@ -885,13 +903,9 @@ Singleton {
             const log = root.getRow("dayLogs", id);
             if (!log)
                 return;
-            if (log.awardedXp !== 0) {
-                root.addLedger({
-                    type: "adjust",
-                    delta: -log.awardedXp,
-                    meta: `undo log: ${log.name ?? log.kind}`
-                });
-            }
+            // A log and its payment share the id, "focusset:" is the bonus of a full set.
+            root.takeBack([id, id.replace("focus:", "focusset:")].filter((x, i, all) => all.indexOf(x) === i),
+                log.awardedXp ?? 0, undefined, log.name ?? log.kind);
             root.deleteRow("dayLogs", id);
         });
     }
@@ -1086,12 +1100,18 @@ Singleton {
             id: "active",
             phase: "focus",
             startedAt: Date.now(),
+            sid: Date.now(),
             focusMin: focusMin,
             restMin: restMin
         };
         if (label)
             session.label = label;
         root.putRow("focus", session);
+    }
+
+    /** startedAt moves with every pause, so it can not name the session. */
+    function sessionId(a) {
+        return a.sid ?? a.startedAt;
     }
 
     function cancelFocus() {
@@ -1120,13 +1140,13 @@ Singleton {
             const date = Core.localDay(endTs);
             const base = Core.focusXp(a.focusMin);
             // Ids from the session: finished on two devices, it is still logged and paid once
-            root.addLedger({ id: `focus:${a.startedAt}`, type: "focus_log", delta: base, meta: `focus ${a.focusMin}m`, timestamp: endTs });
+            root.addLedger({ id: `focus:${root.sessionId(a)}`, type: "focus_log", delta: base, meta: `focus ${a.focusMin}m`, timestamp: endTs });
             const before = root.db.dayLogs.filter(l => l.kind === "focus" && l.date === date).length;
             let bonus = 0;
             if ((before + 1) % Core.FOCUS_SET_SIZE === 0) {
                 bonus = Core.FOCUS_SET_XP;
                 root.addLedger({
-                    id: `focusset:${a.startedAt}`,
+                    id: `focusset:${root.sessionId(a)}`,
                     type: "focus_log",
                     delta: bonus,
                     meta: `pomodoro set ×${Core.FOCUS_SET_SIZE}`,
@@ -1134,7 +1154,7 @@ Singleton {
                 });
             }
             const log = {
-                id: `focus:${a.startedAt}`,
+                id: `focus:${root.sessionId(a)}`,
                 kind: "focus",
                 date: date,
                 loggedAt: endTs,
@@ -1176,6 +1196,7 @@ Singleton {
         root.patchRow("focus", "active", {
             phase: "focus",
             startedAt: Date.now(),
+            sid: Date.now(),
             pausedAt: undefined
         });
     }
@@ -1191,10 +1212,10 @@ Singleton {
                 return null;
             const fxp = Core.focusXp(elapsedMin);
             if (fxp !== 0) {
-                root.addLedger({ id: `focus:${a.startedAt}`, type: "focus_log", delta: fxp, meta: `focus ${elapsedMin}m`, timestamp: ts });
+                root.addLedger({ id: `focus:${root.sessionId(a)}`, type: "focus_log", delta: fxp, meta: `focus ${elapsedMin}m`, timestamp: ts });
             }
             const log = {
-                id: `focus:${a.startedAt}`,
+                id: `focus:${root.sessionId(a)}`,
                 kind: "focus",
                 date: Core.localDay(ts),
                 loggedAt: ts,
@@ -1490,7 +1511,7 @@ Singleton {
     }
 
     function save() {
-        dbFileView.setText(JSON.stringify({ db: root.db, cursors: root.cursors }));
+        dbFileView.setText(JSON.stringify({ db: root.db, cursors: root.cursors, bases: root.bases }));
     }
 
     /** Debounced save, for writes that do not need to hit disk this instant. */
@@ -1515,6 +1536,7 @@ Singleton {
                 }
                 root.db = fresh;
                 root.cursors = parsed.cursors ?? {};
+                root.bases = parsed.bases ?? {};
             } catch (e) {
                 console.log("[GritStore] Failed to parse db:", e);
             }

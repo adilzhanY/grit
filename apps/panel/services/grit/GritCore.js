@@ -1534,3 +1534,77 @@ function bodyDueIn(rows, today) {
     const last = rows.reduce((m, r) => r.date > m ? r.date : m, "");
     return BODY_INTERVAL_DAYS - diffDays(last, today);
 }
+
+// ============================================================================
+// One row changed on two devices
+// ============================================================================
+
+/** Values as text without the order of keys: Supabase stores JSON with an order of its own. */
+function _canon(v) {
+    if (Array.isArray(v)) return "[" + v.map(_canon).join() + "]";
+    if (v && typeof v === "object")
+        return "{" + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + _canon(v[k])).join() + "}";
+    return JSON.stringify(v) ?? "";
+}
+
+/** Both missing, or the same content. The time of the change does not count. */
+function sameRow(a, b) {
+    if (!a || !b) return !a === !b;
+    return _canon(Object.assign({}, a, { updatedAt: 0 })) === _canon(Object.assign({}, b, { updatedAt: 0 }));
+}
+
+/**
+ * Fields that only one side changed since `base` are all kept. For a field that
+ * both changed, the later edit wins. Steps of a task are merged one by one.
+ */
+function mergeRow(base, mine, theirs) {
+    const mineIsNewer = (mine.updatedAt ?? 0) > (theirs.updatedAt ?? 0);
+    const out = {};
+    for (const k of Object.keys(Object.assign({}, theirs, mine))) {
+        const my = _canon(mine[k]) !== _canon(base?.[k]);
+        const their = _canon(theirs[k]) !== _canon(base?.[k]);
+        let v = my && (!their || mineIsNewer) ? mine[k] : theirs[k];
+        if (k === "subtasks" && my && their && mine[k] && theirs[k])
+            v = _mergeSteps(base?.[k] ?? [], mine[k], theirs[k], mineIsNewer);
+        if (k === "bought" && my && their) // a reward bought on both counts twice
+            v = (mine[k] ?? 0) + (theirs[k] ?? 0) - (base?.[k] ?? 0);
+        if (v !== undefined) out[k] = v;
+    }
+    return out;
+}
+
+/** The order is that of the newer side. A step that one side added stays, one that a side removed goes. */
+function _mergeSteps(base, mine, theirs, mineIsNewer) {
+    const of = (steps, id) => steps.find(s => s.id === id);
+    const [first, second] = mineIsNewer ? [mine, theirs] : [theirs, mine];
+    const out = [];
+    for (const s of first.concat(second.filter(x => !of(first, x.id)))) {
+        const b = of(base, s.id), m = of(mine, s.id), t = of(theirs, s.id);
+        if (m && t) {
+            const step = mergeRow(b, Object.assign({}, m, { updatedAt: mineIsNewer ? 1 : 0 }), Object.assign({}, t, { updatedAt: mineIsNewer ? 0 : 1 }));
+            delete step.updatedAt;
+            out.push(step);
+        } else if (!b) {
+            out.push(s);
+        }
+    }
+    return out;
+}
+
+/**
+ * A row came from the server while this device holds a change of it that is not
+ * sent yet. Returns the row to keep: `theirs`, `mine` (our change still goes
+ * out), or a merged one. null is a deleted row. Times are only compared when
+ * one side deleted the row. `base` is how it looked before our change.
+ */
+function settleRow(table, base, mine, theirs, mineAt, theirsAt) {
+    if (sameRow(mine, theirs)) return theirs;
+    if (base && sameRow(theirs, base)) return mine;
+    // Two focus sessions are never mixed: the one started later counts, also over a cancel of the older one.
+    if (table === "focus" && theirs && (mine ?? base)?.sid !== theirs.sid)
+        return mine && mine.startedAt > theirs.startedAt ? mine : theirs;
+    if (!mine || !theirs) return mineAt >= theirsAt ? mine : theirs;
+    if (table === "completions" && !base) return theirs;
+    const merged = mergeRow(base, mine, theirs);
+    return sameRow(merged, theirs) ? theirs : merged;
+}
