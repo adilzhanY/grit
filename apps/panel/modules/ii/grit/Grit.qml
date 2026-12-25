@@ -28,6 +28,7 @@ Scope {
         GritSync.everSynced;
         GritFocusAlarm.armed;
         GritSubsAlarm.armed;
+        GritActivityPush.armed;
         GritFx.stale; // fetch rates now, so the first conversion is not on a cold cache
         GritNavUsage.loaded;
         GritKeys.mode; // instantiate, so the gritKeys IPC target exists

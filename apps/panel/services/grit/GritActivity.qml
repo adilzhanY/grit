@@ -155,12 +155,7 @@ Singleton {
         const [start, end] = root.rangeDays;
 
         if (root.mode === "day") {
-            const base = root.dateOf(start);
-            for (let h = 0; h < 24; h++) {
-                const from = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h);
-                const to = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h + 1);
-                push(String(h).padStart(2, "0"), h % 3 === 0, from, to);
-            }
+            out.push(...root.hoursOf(start));
         } else if (root.mode === "week" || root.mode === "month") {
             const many = root.mode === "month";
             for (let d = start; d <= end; d = root.addDays(d, 1)) {
@@ -194,6 +189,15 @@ Singleton {
             }
         }
         return out;
+    }
+
+    /** The 24 hour buckets of one day. */
+    function hoursOf(day) {
+        const [y, m, d] = day.split("-").map(Number);
+        return Array.from({ length: 24 }, (_, h) => ({
+            label: String(h).padStart(2, "0"), tick: h % 3 === 0,
+            startIso: new Date(y, m - 1, d, h).toISOString(), endIso: new Date(y, m - 1, d, h + 1).toISOString()
+        }));
     }
 
     // ---------------- Refresh plumbing ----------------
@@ -247,24 +251,19 @@ Singleton {
                 }
                 return;
             }
-            const ids = Object.keys(JSON.parse(xhr.responseText));
-            root.runQuery(gen,
-                ids.find(b => b.startsWith("aw-watcher-afk_")) ?? "",
-                ids.find(b => b.startsWith("aw-watcher-input-afk")) ?? "",
-                ids.find(b => b.startsWith("aw-watcher-monitor_")) ?? "",
-                ids.filter(b => b.startsWith("aw-watcher-web-")));
+            root.runQuery(gen, root.queryFor(Object.keys(JSON.parse(xhr.responseText))));
         };
         xhr.send();
     }
 
-    function runQuery(gen, afkId, inputAfkId, monId, webIds) {
-        if (monId === "" || afkId === "") {
-            if (gen === root.generation) {
-                root.error = "Watcher buckets missing on the ActivityWatch server";
-                root.loading = false;
-            }
-            return;
-        }
+    /** The query2 program for these bucket ids, or null when a watcher is missing. */
+    function queryFor(ids) {
+        const afkId = ids.find(b => b.startsWith("aw-watcher-afk_")) ?? "";
+        const inputAfkId = ids.find(b => b.startsWith("aw-watcher-input-afk")) ?? "";
+        const monId = ids.find(b => b.startsWith("aw-watcher-monitor_")) ?? "";
+        const webIds = ids.filter(b => b.startsWith("aw-watcher-web-"));
+        if (monId === "" || afkId === "")
+            return null;
         const q = [`afk = flood(query_bucket("${afkId}"));`];
         if (inputAfkId !== "") {
             // The shell's input-only AFK bucket wins wherever it has data:
@@ -305,7 +304,17 @@ Singleton {
             q.push('domainsNew = sort_by_duration(merge_events_by_keys(browsermon, ["domain"]));');
             q.push('RETURN = {"apps": apps, "screens": screens, "domainsNew": domainsNew};');
         }
+        return q;
+    }
 
+    function runQuery(gen, q) {
+        if (!q) {
+            if (gen === root.generation) {
+                root.error = "Watcher buckets missing on the ActivityWatch server";
+                root.loading = false;
+            }
+            return;
+        }
         const buckets = root.timeBuckets;
         const xhr = new XMLHttpRequest();
         xhr.open("POST", `${root.awUrl}/query/`);
@@ -327,6 +336,24 @@ Singleton {
     }
 
     function applyQuery(buckets, periods) {
+        const sum = root.sumPeriods(buckets, periods);
+        root.activeSeconds = sum.total;
+        root.apps = root.toSorted(sum.apps, 1);
+        root.screens = root.toSorted(sum.screens, 1);
+        root.domains = root.toSorted(sum.domains, 1);
+        root.timeline = sum.rows;
+    }
+
+    /** {name: seconds} to [{label, value}], biggest first, nothing under `least` seconds. */
+    function toSorted(obj, least) {
+        return Object.keys(obj)
+            .map(k => ({ label: k, value: obj[k] }))
+            .filter(d => d.value >= least)
+            .sort((a, b) => b.value - a.value);
+    }
+
+    /** Adds up the answer of a query: {total, apps, screens, domains, rows}, seconds by name. */
+    function sumPeriods(buckets, periods) {
         const appTotals = {};
         const screenTotals = {};
         const domainTotals = {};
@@ -357,16 +384,7 @@ Singleton {
             rows.push(row);
         });
 
-        const toSorted = obj => Object.keys(obj)
-            .map(k => ({ label: k, value: obj[k] }))
-            .filter(d => d.value >= 1)
-            .sort((a, b) => b.value - a.value);
-
-        root.activeSeconds = total;
-        root.apps = toSorted(appTotals);
-        root.screens = toSorted(screenTotals);
-        root.domains = toSorted(domainTotals);
-        root.timeline = rows;
+        return { total: total, apps: appTotals, screens: screenTotals, domains: domainTotals, rows: rows };
     }
 
     // ---------------- wakapi ----------------
@@ -435,6 +453,16 @@ Singleton {
     }
 
     function applyCoding(resp) {
+        const sum = root.sumCoding(resp);
+        root.codingSeconds = sum.total;
+        root.aiSeconds = sum.ai;
+        root.codingProjects = root.toSorted(sum.projects, 0);
+        root.codingLanguages = root.toSorted(sum.languages, 0);
+        root.codingModels = root.toSorted(sum.models, 0);
+    }
+
+    /** Adds up a wakapi summary: {total, ai, projects, languages, models}, seconds by name. */
+    function sumCoding(resp) {
         let total = 0;
         let ai = 0;
         const projects = {};
@@ -460,15 +488,7 @@ Singleton {
                 addTo(languages, l.name, l.total_seconds);
         }
 
-        const toSorted = obj => Object.keys(obj)
-            .map(k => ({ label: k, value: obj[k] }))
-            .sort((a, b) => b.value - a.value);
-
-        root.codingSeconds = total;
-        root.aiSeconds = Math.min(ai, total);
-        root.codingProjects = toSorted(projects);
-        root.codingLanguages = toSorted(languages);
-        root.codingModels = toSorted(models);
+        return { total: total, ai: Math.min(ai, total), projects: projects, languages: languages, models: models };
     }
 
     /** Base64 for the ASCII api key (Qt.btoa is deprecated and warns per call). */
